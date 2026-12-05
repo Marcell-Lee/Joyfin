@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>反馈与建议 · 鱼悦读 · Joyfin</title>
+  <link rel="icon" type="image/png" href="/assets/icons/favicon-whale.png">
+  <link rel="stylesheet" href="/reader.css">
+  <link rel="stylesheet" href="/feedback.css">
+  <script type="module" src="/feedback.js"></script>
+</head>
+<body class="feedback-page">
+  <header class="feedback-head">
+    <a class="feedback-brand" href="/" aria-label="返回鱼悦读书架">
+      <strong>鱼悦读</strong>
+    </a>
+    <a class="feedback-back" href="/">返回书架 <span aria-hidden="true">↗</span></a>
+  </header>
+  <main class="feedback-main">
+    <p class="feedback-eyebrow">FEEDBACK</p>
+    <h1>反馈与建议</h1>
+    <p class="feedback-intro">遇到问题、想改进的地方，或只是想分享读书的感受，都可以写在这里。反馈保存在这台电脑上，不会自动上传。</p>
+
+    <form id="feedback-form" class="feedback-form" novalidate>
+      <label for="feedback-message">反馈内容</label>
+      <textarea id="feedback-message" name="message" rows="7" maxlength="2000" required placeholder="例如：在手机上点开虚线后，解释没有出现。"></textarea>
+      <p class="feedback-meta"><span id="feedback-count">0</span> / 2000</p>
+
+      <label for="feedback-contact">联系方式 <span>选填</span></label>
+      <input id="feedback-contact" name="contact" type="text" maxlength="200" autocomplete="off" placeholder="微信、邮箱或其他联系方式">
+      <p class="feedback-help">方便我们回复时再留；不填写也可以直接提交。</p>
+
+      <p id="feedback-status" class="feedback-status" role="status"></p>
+      <div class="feedback-actions">
+        <button id="feedback-submit" class="primary" type="submit">提交反馈</button>
+      </div>
+    </form>
+
+  </main>
+</body>
+</html>

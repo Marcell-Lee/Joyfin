@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="easy2read-build" content="">
+  <title>AI 分析后台 · 鱼悦读 · Joyfin</title>
+  <link rel="icon" type="image/png" href="/assets/icons/favicon-whale.png">
+  <link rel="stylesheet" href="/ai-admin.css">
+  <script type="module" src="/ai-admin.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="masthead-inner">
+      <a class="brand" href="/" aria-label="返回鱼悦读书架"><span class="brand-mark" aria-hidden="true"></span>鱼悦读</a>
+      <span class="masthead-label">AI 分析后台</span>
+      <a class="shelf-link" href="/">返回书架 <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+  <nav class="admin-tabs" aria-label="后台视图">
+    <button id="tab-calls" type="button" aria-pressed="true">LLM 调用</button>
+    <button id="tab-feedback" type="button" aria-pressed="false">用户反馈</button>
+    <button id="tab-reader-failures" type="button" aria-pressed="false">阅读故障</button>
+  </nav>
+  <main class="workspace">
+    <aside id="request-error" class="request-error" role="alert" hidden>
+      <span id="error-message"></span>
+      <button id="retry-request" type="button">重试加载</button>
+    </aside>
+    <section id="runs-view" aria-labelledby="runs-title">
+      <div class="page-heading">
+        <div>
+          <h1 id="runs-title" tabindex="-1">LLM 调用</h1>
+          <p>查看识别候选和生成解释之间的调用关系。</p>
+        </div>
+        <button id="refresh-runs" type="button">刷新记录</button>
+      </div>
+      <form id="filters" class="filters">
+        <label>书籍<select id="book-filter" name="bookId"><option value="">全部书籍</option></select></label>
+        <label>状态<select name="status">
+          <option value="">全部状态</option>
+          <option value="running">分析中</option><option value="ready">已完成</option>
+          <option value="failed">失败</option>
+          <option value="interrupted">已中断</option>
+        </select></label>
+        <label>取文策略<select name="strategy">
+          <option value="">全部策略</option>
+          <option value="page-sentence-coverage">当前页句级</option>
+          <option value="forward-reading-window">跨页窗口</option>
+          <option value="spoiler-safe-sentence">旧版逐句</option>
+          <option value="visible-paragraph">旧版段落</option>
+        </select></label>
+        <label>开始日期<input type="date" name="from"></label>
+        <label>结束日期<input type="date" name="to"></label>
+        <div class="filter-actions">
+          <button class="primary" type="submit">筛选</button>
+          <button id="reset-filters" type="reset">清除</button>
+        </div>
+      </form>
+      <div class="run-card">
+        <div class="card-heading"><h2 id="list-title">模型调用记录</h2><span id="runs-count"></span></div>
+        <p id="list-status" class="empty" role="status">正在加载分析记录…</p>
+        <table id="runs-table" class="runs-table" hidden>
+          <thead><tr><th scope="col">调用 / 来源</th><th scope="col">状态</th><th scope="col">开始时间</th><th scope="col">耗时</th><th scope="col">模型</th><th scope="col">总 Token</th></tr></thead>
+          <tbody id="run-rows"></tbody>
+        </table>
+        <nav id="pagination" class="pagination" aria-label="模型调用分页" hidden>
+          <button id="previous-page" type="button">上一页</button><span id="page-number"></span><button id="next-page" type="button">下一页</button>
+        </nav>
+      </div>
+    </section>
+    <section id="run-view" aria-labelledby="run-title" hidden>
+      <div class="run-overview">
+        <button id="back-runs" type="button" class="text-button">← 返回 LLM 调用</button>
+        <div class="page-heading detail-heading">
+          <div><p id="run-location"></p><h1 id="run-title" tabindex="-1">片段分析</h1></div>
+          <span id="run-status" class="status-pill"></span>
+        </div>
+        <p id="detail-status" role="status" class="empty">正在加载运行详情…</p>
+        <div id="run-overview-body" hidden>
+          <dl id="run-metrics" class="run-metrics"></dl>
+          <p id="trace-notice" class="notice" hidden></p>
+          <div class="excerpt-card">
+            <div class="excerpt-target">
+              <h2 id="target-title">目标片段</h2>
+              <blockquote id="target-text"></blockquote>
+              <p id="target-location" class="target-location" hidden></p>
+            </div>
+            <details id="context-details">
+              <summary>允许参考的上下文 <span id="context-label"></span></summary>
+              <div id="context-body" class="context-body"></div>
+            </details>
+          </div>
+          <nav class="view-switch" aria-label="运行详情视图">
+            <button id="show-flow" type="button" aria-pressed="true">流程追踪</button>
+            <button id="show-candidates" type="button" aria-pressed="false">候选去向 <span id="candidate-tab-count"></span></button>
+          </nav>
+        </div>
+      </div>
+      <div id="flow-view" class="flow-grid" hidden>
+        <section class="flow-panel" aria-labelledby="flow-title">
+          <div class="card-heading"><h2 id="flow-title">执行步骤</h2><span>开始后经过时间</span></div>
+          <div id="span-tree" class="span-tree"></div>
+        </section>
+        <section class="node-panel" aria-labelledby="node-title">
+          <button id="back-steps" type="button" class="text-button mobile-back">← 返回执行步骤</button>
+          <div class="card-heading"><h2 id="node-title" tabindex="-1">步骤详情</h2><span id="node-status"></span></div>
+          <div id="node-content" class="node-content"></div>
+        </section>
+      </div>
+      <section id="candidates-view" class="candidates-panel" aria-labelledby="candidates-title" hidden>
+        <div class="card-heading"><h2 id="candidates-title">候选去向</h2><span id="candidates-count"></span></div>
+        <div id="candidate-list" class="candidate-list"></div>
+      </section>
+    </section>
+    <section id="feedback-view" aria-labelledby="feedback-title" hidden>
+      <div class="page-heading">
+        <div>
+          <h1 id="feedback-title" tabindex="-1">用户反馈</h1>
+          <p>读者从本机反馈页提交的意见，按时间倒序排列。</p>
+        </div>
+        <button id="refresh-feedback" type="button">刷新反馈</button>
+      </div>
+      <p id="feedback-status" class="empty" role="status">正在加载反馈…</p>
+      <div id="feedback-list" class="feedback-list"></div>
+    </section>
+    <section id="reader-failures-view" aria-labelledby="reader-failures-title" hidden>
+      <div class="page-heading">
+        <h1 id="reader-failures-title" tabindex="-1">阅读故障</h1>
+        <button id="refresh-reader-failures" type="button">刷新记录</button>
+      </div>
+      <p id="reader-failures-status" class="empty" role="status"></p>
+      <div id="reader-failures-list" class="feedback-list"></div>
+    </section>
+  </main>
+</body>
+</html>

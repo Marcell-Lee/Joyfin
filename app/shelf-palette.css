@@ -1,0 +1,59 @@
+/* 书库与应用设置共用界面色。阅读工作区保留各纸色主题。 */
+body:has(#shelf:not([hidden])),
+body:has(#catalog:not([hidden])) {
+  color-scheme: dark;
+
+  --app-system-font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --app-canvas: light-dark(#f3f5f4, #202522);
+  --app-surface: light-dark(#ffffff, #262c28);
+  --app-panel: var(--app-surface);
+  --app-control: var(--app-canvas);
+
+  --app-ink: light-dark(#18241e, #edf4ee);
+  --app-muted: light-dark(#55645b, #aebfb3);
+  --app-line: light-dark(#dce2de, #424b44);
+  --app-line-strong: light-dark(#7c8980, #8c9a90);
+
+  --app-accent: light-dark(#29634d, #a5d7b9);
+  --app-on-accent: light-dark(#ffffff, #18241e);
+  --app-accent-strong: light-dark(#22543f, #b9e4c9);
+  --app-selected: light-dark(#e4eee7, #32463a);
+  --app-hover: color-mix(in srgb, var(--app-selected) 64%, var(--app-surface));
+  --app-danger: light-dark(#9b3f33, #f0a493);
+  --app-scrim: light-dark(#17281f38, #00000073);
+  --app-shadow: light-dark(#18241e24, #00000066);
+
+  /* 书皮是浅色材料，文字在两种模式下都保持深墨色 */
+  --app-cover-ink: #20352a;
+  --app-cover-paper: #f7f4ec;
+
+  /* 复用 reader.css 与 app-settings.css 的基础变量 */
+  --ink: var(--app-ink);
+  --muted: var(--app-muted);
+  --line: var(--app-line);
+  --paper: var(--app-surface);
+  --panel: var(--app-panel);
+  --green: var(--app-accent);
+  --settings-field: var(--app-control);
+  --settings-edge: var(--app-line);
+  --settings-edge-strong: var(--app-line-strong);
+  --settings-input-bg: var(--app-control);
+  --settings-input-edge: var(--app-line-strong);
+  --settings-bg: var(--app-panel);
+  --settings-shadow: var(--app-shadow);
+  --settings-scrim: var(--app-scrim);
+  --button-hover: var(--app-hover);
+  --primary-bg: var(--app-accent);
+  --primary-ink: var(--app-on-accent);
+  --primary-hover-bg: var(--app-accent-strong);
+}
+
+body[data-app-scheme="light"]:has(#shelf:not([hidden])),
+body[data-app-scheme="light"]:has(#catalog:not([hidden])) {
+  color-scheme: light;
+}
+
+body[data-app-scheme="dark"]:has(#shelf:not([hidden])),
+body[data-app-scheme="dark"]:has(#catalog:not([hidden])) {
+  color-scheme: dark;
+}

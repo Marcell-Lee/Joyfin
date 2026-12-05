@@ -1,0 +1,21 @@
+{
+  "name": "joyfin",
+  "private": true,
+  "license": "MIT",
+  "version": "0.1.0",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test tests/*.test.mjs",
+    "check:live": "node scripts/smoke.mjs",
+    "build:public": "node scripts/build-public.mjs",
+    "check:public": "node scripts/check-public.mjs",
+    "start:hosted": "node hosted/server.mjs",
+    "precompute:insights": "node scripts/precompute-insights.mjs",
+    "verify": "node scripts/verify.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1"
+  }
+}

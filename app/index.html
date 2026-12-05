@@ -1,0 +1,929 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="easy2read-build" content="">
+  <title>书架 · 鱼悦读 · Joyfin</title>
+  <link rel="icon" type="image/png" href="/assets/icons/favicon-whale.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/icons/apple-touch-icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <meta name="theme-color" content="#181b17">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="鱼悦读">
+  <link rel="stylesheet" href="/reader.css">
+  <link rel="stylesheet" href="/guest-guide.css">
+  <link rel="stylesheet" href="/reader-preferences.css">
+  <link rel="stylesheet" href="/app-settings.css">
+  <link rel="stylesheet" href="/shelf-palette.css">
+  <link rel="stylesheet" href="/shelf.css">
+  <link rel="stylesheet" href="/catalog.css">
+  <script type="module" src="/reader.js"></script>
+</head>
+<body>
+  <svg width="0" height="0" aria-hidden="true" hidden>
+    <symbol id="appearance-moon" viewBox="0 0 24 24">
+      <path d="M12.5 3.2a8.75 8.75 0 1 0 8.3 11.9A7.5 7.5 0 0 1 12.5 3.2Z"/>
+      <path d="M19.2 3v5.6m-2.8-2.8H22"/>
+    </symbol>
+  </svg>
+  <div id="app-workspace" class="app-workspace">
+    <section id="app-page" class="app-page" aria-label="鱼悦读书架与书城">
+      <header class="top" id="shelf-tools">
+        <button class="brand" id="home" type="button" aria-label="返回鱼悦读书架">
+          <strong class="brand-name">鱼悦读 · Joyfin</strong>
+        </button>
+        <nav class="product-nav" aria-label="主要页面">
+          <button id="nav-shelf" class="nav-button" type="button" data-page="bookshelf"
+            aria-label="书架" title="书架" aria-current="page">书架</button>
+          <button id="nav-catalog" class="nav-button" type="button" data-page="bookstore"
+            aria-label="书城" title="书城">书城</button>
+        </nav>
+        <div class="shelf-actions">
+          <div id="shelf-import-control" class="shelf-import-menu">
+            <button id="shelf-import-toggle" class="shelf-import-button" type="button"
+              aria-label="导入书籍" title="导入书籍" aria-expanded="false" aria-controls="shelf-import-menu">
+              <svg viewBox="0 0 32 32" aria-hidden="true">
+                <path d="M16 7 C12 3 6 3 2.5 5.5 V25 C7 22 12 22 16 25 V7 C20 3 26 3 29.5 5.5 V16 M16 25L19 23"/>
+                <circle cx="25" cy="24" r="6" class="import-accent"/>
+                <path d="M22 24H28 M25 21V27" class="import-plus"/>
+              </svg>
+            </button>
+            <div id="shelf-import-menu" class="shelf-import-popover" hidden>
+              <button id="shelf-import-file" type="button">导入文档</button>
+              <button id="shelf-import-article" type="button">粘贴文章</button>
+            </div>
+          </div>
+          <button id="nav-me" class="me-pill" type="button" data-page="profile" aria-label="我的" title="我的">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/></svg>
+            <span>我的</span>
+          </button>
+        </div>
+        <button id="app-settings-button" type="button" aria-label="应用设置" aria-haspopup="dialog" hidden></button>
+        <input id="file" type="file" accept=".epub,.mobi,.azw,.azw3,application/epub+zip,application/x-mobipocket-ebook,application/vnd.amazon.ebook" hidden>
+      </header>
+      <div id="app-page-view" class="app-page-view">
+        <main id="shelf" class="shelf">
+          <section class="shelf-main">
+            <div class="shelf-heading-row">
+              <header id="shelf-heading">
+                <h1>我的书架</h1>
+              </header>
+            </div>
+            <p id="shelf-status" role="status" aria-live="polite"></p>
+            <button id="shelf-retry" type="button" hidden>重试</button>
+            <ul id="books" class="books" aria-label="书架书籍"></ul>
+          </section>
+        </main>
+        <main id="catalog" class="catalog" hidden>
+          <section class="catalog-main">
+            <div class="shelf-heading-row" aria-label="书城">
+              <h1>书城</h1>
+            </div>
+            <div class="catalog-tools">
+              <label class="catalog-search">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.8"/><path d="m15 15 4.5 4.5"/></svg>
+                <input id="catalog-search" type="search" placeholder="搜索书名、作者或别名" aria-label="搜索书城" autocomplete="off" maxlength="120">
+              </label>
+              <button id="catalog-filter-toggle" type="button" aria-expanded="false" aria-controls="catalog-filter-panel">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m4 0h3M4 17h3m4 0h9M13 4v6M7 14v6"/></svg>
+                <span>筛选与排序</span>
+              </button>
+              <div id="catalog-filter-backdrop" class="catalog-filter-backdrop" hidden></div>
+              <section id="catalog-filter-panel" class="catalog-filter-panel" role="dialog" aria-modal="true" aria-labelledby="catalog-filter-title" hidden>
+                <header class="catalog-filter-head">
+                  <h2 id="catalog-filter-title">筛选与排序</h2>
+                  <button id="catalog-filter-close" type="button" aria-label="关闭筛选与排序">×</button>
+                </header>
+                <div class="catalog-filter-body">
+                  <div class="catalog-filter-group catalog-classification">
+                    <span>分类</span>
+                    <div id="catalog-category-options" class="catalog-choice-group" role="group" aria-label="按分类筛选"></div>
+                  </div>
+                  <div class="catalog-filter-group catalog-language">
+                    <span>语言</span>
+                    <div id="catalog-language-options" class="catalog-choice-group" role="group" aria-label="按语言筛选"></div>
+                  </div>
+                  <label class="catalog-filter catalog-filter-dynasty">时代
+                    <select id="catalog-dynasty"><option value="">全部时代</option></select>
+                  </label>
+                  <label class="catalog-filter catalog-sort-control">排序
+                    <select id="catalog-sort">
+                      <option value="popular">热门优先</option>
+                      <option value="title">书名升序</option>
+                      <option value="title-desc">书名降序</option>
+                      <option value="author">作者升序</option>
+                      <option value="category">分类与书名</option>
+                      <option value="dynasty">时代与书名</option>
+                    </select>
+                  </label>
+                  <div class="catalog-filter-state">
+                    <div id="catalog-active-filters" class="catalog-active-filters" aria-live="polite"></div>
+                    <button id="catalog-clear" type="button" disabled>清除筛选</button>
+                  </div>
+                </div>
+              </section>
+            </div>
+            <div class="catalog-feedback">
+              <p id="catalog-status" role="status" aria-live="polite"></p>
+              <button id="catalog-retry" type="button" hidden>重试</button>
+            </div>
+            <ul id="catalog-books" class="catalog-grid" aria-label="书城书籍"></ul>
+          </section>
+        </main>
+      </div>
+    </section>
+  </div>
+  <main id="reader" class="reader" hidden>
+    <div id="book-window" class="book-window" data-workspace-window="book">
+      <header id="reader-tools" class="reader-tools" aria-label="阅读工具">
+        <div class="reader-tool-group">
+          <button id="reader-home" type="button" aria-label="返回书架" title="返回书架">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg>
+          </button>
+          <button id="toc-toggle" type="button" aria-label="目录" title="目录" aria-controls="toc" aria-expanded="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h10M9 12h10M9 18h10M5 6h.01M5 12h.01M5 18h.01"/></svg>
+          </button>
+          <button id="reader-add-shelf" type="button" aria-label="加入书架" title="加入书架" hidden>
+            <svg class="reader-add-shelf-glyph" data-icon="library-add" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 5.5h4.5v13H4zM10.5 5.5H15v13h-4.5z"/>
+              <path d="M3 19.5h18"/>
+              <path d="M19 8v5m-2.5-2.5h5"/>
+            </svg>
+          </button>
+        </div>
+        <div class="book-header" data-window-move tabindex="0" role="group" aria-label="横向移动书籍窗口" title="缩窄正文后，可拖动书名或用左右方向键移动">
+          <span id="book-title"></span>
+          <span id="chapter"></span>
+        </div>
+        <div class="reader-tool-group">
+          <button id="reader-appearance" type="button" aria-label="阅读外观" title="阅读外观" aria-controls="reader-type" aria-expanded="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 18 6 9.5 9.5 18M4 14.5h4m3 3.5 5-12 5 12m-8.6-4h7.2"/></svg>
+          </button>
+          <button id="reader-search" type="button" aria-label="在本书中查找" title="在本书中查找" aria-controls="reader-search-panel" aria-expanded="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.8"/><path d="m15 15 4.5 4.5"/></svg>
+          </button>
+          <button id="fish-open" type="button" aria-label="伴读" title="伴读" aria-controls="fish-chat" aria-expanded="false">
+            <span class="whale-mark" aria-hidden="true"></span>
+          </button>
+          <button id="reader-bookmark" type="button" aria-label="书签" title="添加书签" aria-pressed="false" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h10a1 1 0 0 1 1 1V21l-6-4.4L6 21V4.5a1 1 0 0 1 1-1Z"/></svg>
+          </button>
+        </div>
+      </header>
+      <div id="reader-type" class="reader-panel reader-type" role="group" aria-label="阅读外观" hidden>
+        <div class="reader-appearance-first">
+          <div class="reader-font-size" role="group" aria-label="正文字号">
+            <button id="smaller" type="button" aria-label="缩小正文"><span aria-hidden="true">A −</span></button>
+            <output id="reader-font-value" aria-live="polite"></output>
+            <button id="larger" type="button" aria-label="放大正文"><span aria-hidden="true">A ＋</span></button>
+          </div>
+          <label class="reader-light-control">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <g class="reader-light-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+              <use class="reader-light-moon" href="#appearance-moon"/>
+            </svg>
+            <span class="visually-hidden">明暗模式</span>
+            <select id="reader-light-mode">
+              <option value="day">白天</option>
+              <option value="night">夜晚</option>
+            </select>
+          </label>
+        </div>
+        <div class="reader-theme-list" role="group" aria-label="纸张主题">
+          <button type="button" data-reader-theme="original" aria-pressed="false"><span class="reader-theme-sample" aria-hidden="true">山间有风</span><span>原纸</span></button>
+          <button type="button" data-reader-theme="warm" aria-pressed="false"><span class="reader-theme-sample" aria-hidden="true">山间有风</span><span>暖纸</span></button>
+          <button type="button" data-reader-theme="gray" aria-pressed="false"><span class="reader-theme-sample" aria-hidden="true">山间有风</span><span>静灰</span></button>
+        </div>
+        <button id="reader-custom-toggle" type="button" aria-controls="reader-custom" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h7m4 0h7M3 12h12m4 0h2M3 18h3m4 0h11M10 4v4m5 2v4m-9 2v4"/></svg>
+          <span>自定义</span><span id="reader-appearance-summary"></span><span class="reader-custom-chevron" aria-hidden="true">›</span>
+        </button>
+        <section id="reader-custom" aria-label="自定义阅读外观" hidden>
+          <div class="reader-custom-fields">
+            <div class="reader-font-settings" role="group" aria-labelledby="reader-font-label">
+              <div id="reader-font-label">字体</div>
+              <div id="reader-font-options"></div>
+              <details id="reader-more-fonts" hidden>
+                <summary>更多字体</summary>
+                <div id="reader-western-font-options"></div>
+              </details>
+            </div>
+            <label>行距
+              <select id="reader-line-height">
+                <option value="tight">紧凑</option><option value="standard">标准</option><option value="loose">宽松</option>
+              </select>
+            </label>
+            <label>字距
+              <select id="reader-letter-spacing">
+                <option value="tight">紧凑</option><option value="standard">标准</option><option value="loose">宽松</option>
+              </select>
+            </label>
+            <label>页边距
+              <select id="reader-page-margin">
+                <option value="tight">窄</option><option value="standard">标准</option><option value="loose">宽</option>
+              </select>
+            </label>
+            <label>阅读页数
+              <select id="reader-columns">
+                <option value="auto">自动</option><option value="one">单页</option><option value="two">双页</option>
+              </select>
+            </label>
+            <label>聊天字号
+              <select id="fish-font-size">
+                <option value="14">14 px</option><option value="16">16 px</option><option value="18">18 px</option><option value="20">20 px</option><option value="22">22 px</option>
+              </select>
+            </label>
+          </div>
+        </section>
+      </div>
+      <section id="reader-search-panel" class="reader-panel" aria-label="在本书中查找" hidden>
+        <label for="reader-search-input" class="visually-hidden">在本书中查找</label>
+        <input id="reader-search-input" type="search" placeholder="在本书中查找" autocomplete="off" maxlength="160">
+        <p id="reader-search-status" role="status"></p>
+        <div id="reader-search-results"></div>
+      </section>
+      <span id="reader-live" class="visually-hidden" role="status"></span>
+      <aside id="toc" class="toc reader-index" aria-label="目录与笔记" hidden>
+        <div class="reader-index-tabs" role="tablist" aria-label="目录与笔记">
+          <button id="toc-tab" type="button" role="tab" aria-selected="true" aria-controls="toc-pane">目录</button>
+          <button id="notes-tab" type="button" role="tab" aria-selected="false" aria-controls="book-notes" tabindex="-1">笔记</button>
+        </div>
+        <nav id="toc-pane" class="reader-index-pane" role="tabpanel" aria-labelledby="toc-tab">
+          <div id="toc-list"></div>
+        </nav>
+        <section id="book-notes" class="reader-index-pane book-notes" role="tabpanel" aria-labelledby="notes-tab" hidden>
+          <p id="book-notes-status" class="settings-intro" role="status"></p>
+          <ol id="book-notes-list" class="book-notes-list"></ol>
+        </section>
+      </aside>
+      <div id="selection-tools" class="selection-tools" role="toolbar" aria-label="选中的文字" hidden>
+        <button id="understand-selection" type="button" aria-label="AI 理解" title="AI 理解">
+          <span class="whale-mark" aria-hidden="true"></span>
+        </button>
+        <button id="quote-selection" type="button">引用</button>
+        <button id="mark-selection" type="button">划线</button>
+        <button id="annotate-selection" type="button">写批注</button>
+      </div>
+      <section id="stage" class="stage" aria-label="书籍正文">
+        <div id="viewport"></div>
+        <div id="personal-mark-menu" class="personal-mark-menu" role="dialog" aria-label="划线操作" hidden>
+          <button id="delete-personal-mark" type="button">删除划线</button>
+        </div>
+        <aside id="note" class="note" role="dialog" aria-labelledby="note-title" hidden inert>
+          <header class="note-head">
+            <span id="note-title">会意</span>
+            <button id="edit-reply" type="button" hidden>编辑批注</button>
+            <button id="close-note" type="button" aria-label="关闭会意">×</button>
+          </header>
+          <div id="note-body" class="note-body">
+            <div id="explanation" class="explanation"></div>
+            <button id="retry-selection-understanding" type="button" hidden>重试</button>
+            <div id="additional-explanations" class="additional-explanations" hidden></div>
+            <section id="note-footnotes" class="note-footnotes" aria-label="书内注释" hidden>
+              <h3>书内注释</h3>
+              <div id="note-footnote-texts"></div>
+            </section>
+            <div id="note-feedback" class="note-feedback" hidden>
+              <div id="note-votes" class="note-votes" aria-label="评价会意" role="group">
+                <button id="note-up" type="button" aria-label="有帮助" aria-pressed="false" title="有帮助">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 10.5 11 4.4c.4-.7 1.5-.5 1.7.3l.3 1.1-.7 3.2h5.2c1.2 0 2 1.1 1.7 2.2l-1.5 6.4a1.8 1.8 0 0 1-1.8 1.4H7.5m0-8.5H4v8.7h3.5m0-8.7v8.7"/></svg>
+                </button>
+                <button id="note-down" type="button" aria-label="有问题" aria-pressed="false" title="有问题">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 13.5 11 19.6c.4.7 1.5.5 1.7-.3l.3-1.1-.7-3.2h5.2c1.2 0 2-1.1 1.7-2.2l-1.5-6.4a1.8 1.8 0 0 0-1.8-1.4H7.5m0 8.5H4V4.8h3.5m0 8.7V4.8"/></svg>
+                </button>
+              </div>
+              <form id="note-comment-form" hidden>
+                <label for="note-comment">批注（选填）</label>
+                <textarea id="note-comment" rows="3" maxlength="2000" aria-keyshortcuts="Control+Enter" placeholder="这条会意哪里可以改进？"></textarea>
+                <button id="save-note-comment" class="outlined" type="submit">保存批注</button>
+              </form>
+              <button id="retry-note-feedback" type="button" hidden>重新读取评价</button>
+              <p id="note-feedback-status" role="status" hidden></p>
+            </div>
+            <details id="note-references" class="note-references" hidden>
+              <summary>相关原文与依据</summary>
+              <div id="note-links" class="note-links"></div>
+            </details>
+            <div id="supplement-actions" class="supplement-actions" hidden>
+              <button id="hide-supplement" class="danger-quiet" type="button">删除这条理解</button>
+            </div>
+          </div>
+        </aside>
+      </section>
+      <template id="fish-avatar">
+        <span class="whale-mark fish-avatar" aria-hidden="true"></span>
+      </template>
+      <button id="prev" class="page-turn" type="button" aria-label="上一页" title="上一页">‹</button>
+      <button id="next" class="page-turn" type="button" aria-label="下一页" title="下一页">›</button>
+      <footer class="reader-footer">
+        <span id="progress">0%</span>
+        <button id="return-from-search" type="button" hidden>回到刚才</button>
+        <button id="return-from-evidence" type="button" hidden>返回阅读位置</button>
+      </footer>
+      <div id="annotation-undo" class="annotation-undo" role="status" aria-live="polite" hidden>
+        <span id="annotation-undo-text">已删除</span>
+        <button id="undo-annotation" type="button">撤销</button>
+      </div>
+    </div>
+    <aside id="fish-chat" data-workspace-window="chat" aria-label="伴读聊天" hidden>
+      <header class="fish-chat-head">
+        <span class="whale-mark fish-avatar" aria-hidden="true"></span>
+        <button id="fish-chat-menu" type="button" aria-label="伴读显示设置" title="显示设置" aria-haspopup="menu" aria-expanded="false" aria-controls="fish-display-menu">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg>
+        </button>
+      </header>
+      <div id="fish-messages" tabindex="0" role="log" aria-label="伴读消息" aria-live="polite" aria-relevant="additions text"></div>
+      <form id="fish-form" aria-label="发送伴读消息">
+        <button id="fish-new-messages" type="button" hidden>新消息</button>
+        <div id="fish-references" role="group" aria-label="待发送引用" hidden></div>
+        <p id="fish-reference-status" role="status"></p>
+        <label for="fish-input" class="visually-hidden">消息</label>
+        <textarea id="fish-input" maxlength="2000" rows="1" required></textarea>
+        <button id="fish-send" type="submit" disabled>发送</button>
+      </form>
+    </aside>
+    <div id="fish-display-menu" class="fish-display-menu" role="menu" aria-label="伴读显示设置" hidden>
+      <p class="fish-display-menu-title" role="none">伴读显示</p>
+      <button type="button" role="menuitemradio" data-fish-display="bubble" aria-checked="false">
+        <span>句旁弹窗</span><small>在句子旁展开解读</small>
+      </button>
+      <button type="button" role="menuitemradio" data-fish-display="chat" aria-checked="true">
+        <span>聊天窗口</span><small>在伴读栏里连续对话</small>
+      </button>
+      <button type="button" role="menuitemradio" data-fish-display="hidden" aria-checked="false">
+        <span>不显示</span><small>点击虚线时不打开伴读</small>
+      </button>
+      <button id="fish-chat-collapse" type="button" role="menuitem">收起对话栏</button>
+    </div>
+  </main>
+  <div id="shelf-book-actions" class="shelf-book-actions" role="menu" aria-label="书籍操作" hidden>
+    <button id="shelf-book-settings-action" type="button" role="menuitem" tabindex="-1">书籍设置</button>
+    <div class="shelf-book-actions-separator" role="separator"></div>
+    <button id="shelf-book-remove-action" class="shelf-book-remove-action" type="button" role="menuitem" tabindex="-1">移出书架</button>
+  </div>
+  <dialog id="personal-note" class="settings personal-note-dialog" aria-labelledby="personal-note-title" tabindex="-1">
+    <div class="settings-head">
+      <h2 id="personal-note-title">我的批注</h2>
+      <button id="close-personal-note" class="quiet-close" type="button" aria-label="关闭我的批注">×</button>
+    </div>
+    <form id="personal-note-form">
+      <div class="personal-note-layout">
+        <section class="personal-note-context" aria-labelledby="personal-note-quote-label">
+          <div class="personal-note-section-head">
+            <h3 id="personal-note-quote-label">原文摘录</h3>
+            <span id="personal-note-chapter" class="personal-note-chapter"></span>
+          </div>
+          <blockquote id="personal-note-quote" class="personal-note-quote"></blockquote>
+        </section>
+        <section class="personal-note-thought" aria-labelledby="personal-note-thought-label">
+          <h3 id="personal-note-thought-label">我的想法</h3>
+          <div id="personal-note-view" class="personal-note-view">
+            <p id="personal-note-body-text"></p>
+            <p id="personal-note-empty" class="personal-note-empty">还没有写下想法。</p>
+          </div>
+          <textarea id="personal-note-body" rows="6" maxlength="4000" placeholder="写下你的想法" aria-labelledby="personal-note-thought-label" hidden></textarea>
+        </section>
+      </div>
+      <p id="personal-note-status" role="status"></p>
+      <section id="personal-note-ai" class="personal-note-ai" aria-label="会意" hidden>
+        <h3 id="personal-note-ai-title">会意</h3>
+        <p id="personal-note-ai-body"></p>
+        <div id="personal-note-ai-additional" class="personal-note-ai-additional" hidden></div>
+      </section>
+      <div class="settings-footer personal-note-actions">
+        <button id="delete-personal-note" class="danger-quiet" type="button" hidden>删除批注与划线</button>
+        <span class="personal-note-action-spacer"></span>
+        <button id="cancel-personal-note" class="outlined" type="button" hidden>取消</button>
+        <button id="edit-personal-note" class="primary" type="button">编辑批注</button>
+        <button id="save-personal-note" class="primary" type="submit" hidden>保存修改</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="article-import" class="settings" aria-labelledby="article-import-title">
+    <div class="settings-head">
+      <h2 id="article-import-title">粘贴文章</h2>
+      <button id="close-article-import" type="button" aria-label="关闭文章导入">×</button>
+    </div>
+    <form id="article-import-form">
+      <label for="article-title">标题（选填）</label>
+      <input id="article-title" type="text" maxlength="180">
+      <label for="article-author">作者（选填）</label>
+      <input id="article-author" type="text" maxlength="180">
+      <label for="article-text">正文</label>
+      <textarea id="article-text" rows="7" required></textarea>
+      <p id="article-import-status" role="status" class="settings-intro"></p>
+      <div class="settings-footer">
+        <button id="analyze-article" type="submit" class="primary">分析文章</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="import-review" class="settings" aria-labelledby="import-review-title">
+    <div class="settings-head">
+      <h2 id="import-review-title">确认导入</h2>
+      <button id="close-import-review" type="button" aria-label="取消导入">×</button>
+    </div>
+    <p id="import-review-status" role="status" class="settings-intro"></p>
+    <form id="import-review-form" hidden>
+      <label for="import-title">书名或文章标题</label>
+      <input id="import-title" type="text" maxlength="180" aria-describedby="import-title-source" required>
+      <p id="import-title-source" class="settings-intro"></p>
+      <label for="import-author">作者</label>
+      <input id="import-author" type="text" maxlength="180" aria-describedby="import-author-source">
+      <p id="import-author-source" class="settings-intro"></p>
+      <details id="import-metadata" hidden>
+        <summary>查看书名和作者的出处（可能含剧透）</summary>
+        <p id="import-metadata-text"></p>
+      </details>
+      <label for="import-type">内容类型</label>
+      <select id="import-type" aria-describedby="import-reason">
+        <option value="narrative">小说或叙事作品</option>
+        <option value="science">科普</option>
+        <option value="paper">论文或研究报告</option>
+        <option value="reference">教材或参考资料</option>
+        <option value="other">其他</option>
+        <option value="unknown">待确认</option>
+      </select>
+      <p id="import-reason" class="settings-intro"></p>
+      <label class="settings-check">
+        <input id="import-spoiler" type="checkbox" checked>防剧透
+      </label>
+      <details id="import-background">
+        <summary>查看背景（可能含剧透）</summary>
+        <p id="import-background-text"></p>
+      </details>
+      <div class="settings-footer">
+        <button id="confirm-import" type="submit" class="primary">确认并继续阅读</button>
+      </div>
+    </form>
+    <div class="settings-footer">
+      <button id="open-existing-import" class="primary" type="button" hidden>打开已有书籍</button>
+      <button id="retry-import-analysis" class="outlined" type="button" hidden>重新分析</button>
+      <button id="import-model-settings" class="outlined" type="button" hidden>模型设置</button>
+    </div>
+  </dialog>
+  <dialog id="me" class="settings me-dialog" aria-labelledby="me-title" closedby="any">
+    <div class="settings-head">
+      <button id="me-back" class="quiet-close" type="button" aria-label="返回上一级" hidden>‹</button>
+      <div><p class="me-kicker">设置中心</p><h2 id="me-title">我的</h2><span id="me-mobile-title" aria-hidden="true"></span></div>
+      <button id="close-me" class="quiet-close" type="button" aria-label="关闭我的">×</button>
+    </div>
+    <aside class="me-rail">
+      <div id="me-identity" data-local-only>
+        <span id="me-avatar" aria-hidden="true"></span>
+        <span><strong>本地读者</strong><small id="me-identity-depth">日常交流</small></span>
+      </div>
+      <nav aria-label="我的设置分类">
+        <button type="button" data-me-view="overview" aria-controls="me-overview-panel" aria-current="page"><svg class="me-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M10 10v9"/></svg>总览</button>
+        <button type="button" data-me-view="reading" aria-controls="me-reading-panel" data-local-only><svg class="me-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-3-2-6-2-9-1v13c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1v13"/></svg>阅读与陪伴</button>
+        <button type="button" data-me-view="application" aria-controls="app-settings"><svg class="me-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M8 10v9"/></svg>应用设置</button>
+        <button type="button" data-me-view="support" aria-controls="me-support-panel" data-local-only><svg class="me-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v12H9l-5 4zM8 9h8M8 13h5"/></svg>帮助与反馈</button>
+      </nav>
+      <p class="me-rail-note" data-local-only><i class="me-local-dot" aria-hidden="true"></i>个人偏好与阅读数据保存在本机。</p>
+    </aside>
+    <div class="app-settings-content me-content">
+      <section id="me-overview-panel" class="me-view" data-me-panel="overview" aria-labelledby="me-overview-title">
+        <header class="me-overview-head">
+          <div><p class="me-kicker" data-local-only>本地阅读空间</p>
+            <h3 id="me-overview-title" class="me-view-title" tabindex="-1">按你的方式读书</h3>
+            <p data-local-only>常用的陪伴方式、外观和模型都收在这里。</p>
+          </div>
+          <span class="me-status-pill" data-local-only><i class="me-local-dot" aria-hidden="true"></i>保存在本机</span>
+        </header>
+        <section class="me-overview-group" data-local-only>
+          <header><h4>阅读与陪伴</h4><span>调整讲解深度和讨论方式</span></header>
+          <div class="me-row-list">
+            <button id="me-reading" class="me-setting-row" type="button" data-me-go="reading">
+              <span class="me-row-icon sage"><svg class="me-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6c-3-2-6-2-9-1v13c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1v13"/></svg></span>
+              <span class="me-row-copy"><strong>讲解偏好</strong><small id="me-reading-summary">日常交流</small></span>
+              <span class="me-chevron" aria-hidden="true">›</span>
+            </button>
+          </div>
+        </section>
+        <section class="me-overview-group">
+          <header><h4>应用设置</h4><span data-local-only>控制当前设备上的显示与 AI 连接</span></header>
+          <div class="me-row-list">
+            <button id="me-settings" class="me-setting-row" type="button" data-me-go="application">
+              <span class="me-row-icon slate"><svg class="me-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM4 10h16M8 10v9"/></svg></span>
+              <span class="me-row-copy"><strong>外观与模型</strong><small id="me-application-summary">浅色</small></span>
+              <span class="me-chevron" aria-hidden="true">›</span>
+            </button>
+          </div>
+        </section>
+        <section class="me-overview-group" data-local-only>
+          <header><h4>帮助与反馈</h4></header>
+          <div class="me-row-list">
+            <button id="me-support" class="me-setting-row" type="button" data-me-go="support">
+              <span class="me-row-icon clay"><svg class="me-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v12H9l-5 4zM8 9h8M8 13h5"/></svg></span>
+              <span class="me-row-copy"><strong>反馈与建议</strong><small>遇到问题，或想告诉我们哪里可以更好</small></span>
+              <span class="me-chevron" aria-hidden="true">›</span>
+            </button>
+          </div>
+        </section>
+        <section class="me-overview-group me-actions" aria-label="更多">
+          <div id="guest-profile" hidden>
+            <p>阅读记录保存在当前浏览器。清除本站数据会删除记录。</p>
+            <button id="guest-login" class="public-account-button" type="button" aria-expanded="false" aria-controls="guest-login-detail">登录 · 暂未开放</button>
+            <p id="guest-login-detail" role="status" hidden>账号功能暂未开放，可以直接在当前浏览器阅读。</p>
+            <button id="guest-guide-replay" class="public-account-button" type="button">重看引导</button>
+          </div>
+          <button id="public-account-button" class="public-account-button" type="button" hidden>登录</button>
+          <button id="import" type="button" aria-haspopup="dialog">导入文档<span aria-hidden="true">›</span></button>
+          <button id="import-article" type="button" aria-haspopup="dialog">粘贴文章<span aria-hidden="true">›</span></button>
+        </section>
+      </section>
+      <section id="me-reading-panel" class="me-view" data-me-panel="reading" aria-labelledby="reader-profile-heading" hidden>
+        <header class="me-detail-head">
+          <button class="me-back-link" type="button" data-me-go="overview">‹ 我的</button>
+          <p class="me-kicker">阅读与陪伴</p>
+          <h3 id="reader-profile-heading" class="me-view-title" tabindex="-1">讲解偏好</h3>
+          <p>选择你舒服的理解深度，也可以写下偏好的讨论方式。</p>
+        </header>
+        <div class="reader-profile-settings">
+                <fieldset id="reader-profile-depth-options" class="reader-depth-options">
+          <legend>自己偏好的语言深度</legend>
+          <label class="reader-depth-option">
+            <input type="radio" name="reader-profile-depth" value="plain">
+            <span><strong>通俗易懂</strong><small>大白话讲解，少用生僻词</small></span>
+          </label>
+          <label class="reader-depth-option">
+            <input type="radio" name="reader-profile-depth" value="daily" checked>
+            <span><strong>日常交流</strong><small>标准普通话，适度引入成语/典故</small></span>
+          </label>
+          <label class="reader-depth-option">
+            <input type="radio" name="reader-profile-depth" value="professional">
+            <span><strong>适度专业</strong><small>包含一定专业术语，注重逻辑</small></span>
+          </label>
+          <label class="reader-depth-option">
+            <input type="radio" name="reader-profile-depth" value="academic">
+            <span><strong>学术严谨</strong><small>深度解析，保留专业门槛</small></span>
+          </label>
+        </fieldset>
+          <div class="me-field-heading"><label for="reader-profile-companion">陪伴方式</label><span id="me-companion-count">0 / 120</span></div>
+          <textarea id="reader-profile-companion" rows="4" maxlength="120" placeholder="例如：简明直接、耐心举例，或在关键处启发我思考"></textarea>
+          <div class="me-save-bar">
+            <p id="reader-profile-status" class="app-setting-help" role="status"></p>
+            <div class="reader-profile-actions">
+              <button id="skip-reader-profile" type="button">暂时跳过</button>
+              <button id="save-reader-profile" class="primary" type="button">保存偏好</button>
+            </div>
+          </div>
+          <div class="me-danger-zone" id="me-clear-profile-zone" hidden>
+            <div><strong>清除阅读偏好</strong><p>恢复为内置的日常交流方式，保留读书进度与笔记。</p></div>
+            <button id="clear-reader-profile" class="danger-quiet" type="button" hidden>清除偏好</button>
+          </div>
+          <div class="me-danger-zone" id="me-confirm-clear-profile" role="group" aria-label="确认清除阅读偏好" hidden>
+            <strong>清除已保存的阅读偏好？</strong>
+            <div><button id="me-cancel-clear-profile" type="button">取消</button><button id="me-apply-clear-profile" class="danger-quiet" type="button">清除偏好</button></div>
+          </div>
+        </div>
+      </section>
+      <section id="app-settings" class="me-view" data-me-panel="application" aria-labelledby="app-settings-title" hidden>
+        <header class="me-detail-head">
+          <button class="me-back-link" type="button" data-me-go="overview">‹ 我的</button>
+          <p class="me-kicker">应用设置</p>
+          <h3 id="app-settings-title" class="me-view-title" tabindex="-1">外观与模型</h3>
+          <p>调整显示外观与 AI 连接。</p>
+        </header>
+        <fieldset class="me-appearance" id="app-appearance">
+          <legend>界面外观</legend>
+          <div>
+            <label><input type="radio" name="me-appearance" value="day"><svg class="me-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5M19 5l-1.5 1.5"/></svg>白天</label>
+            <label><input type="radio" name="me-appearance" value="night" checked><svg class="me-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#appearance-moon"/></svg>夜晚</label>
+          </div>
+        </fieldset>
+        <div id="me-guest-ai-entry" class="me-overview-group me-row-list" hidden>
+          <button id="me-guest-ai" class="me-setting-row" type="button" data-me-go="guest-ai" aria-controls="me-guest-ai-panel">
+            <span class="me-row-icon sage"><svg class="me-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8h10v8H7zM9 4v4m6-4v4M9 16v4m6-4v4M3 10h4m-4 4h4m10-4h4m-4 4h4"/></svg></span>
+            <span class="me-row-copy"><strong>AI 与伴读</strong><small>模型来源、连接测试和自动洞察范围</small></span>
+            <span class="me-chevron" aria-hidden="true">›</span>
+          </button>
+        </div>
+        <section class="me-overview-group app-model-settings" aria-labelledby="app-model-heading" data-local-only>
+          <header><h4 id="app-model-heading">AI 与数据</h4></header>
+          <div class="me-row-list">
+            <button id="model-settings-button" class="me-setting-row" type="button">
+              <span class="me-row-icon sage"><svg class="me-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8h10v9H7zM9 4h6v4M9 17v3M15 17v3M4 11h3M17 11h3"/></svg></span>
+              <span class="me-row-copy"><strong>模型与连接</strong><small data-me-model-summary>正在读取设置…</small></span>
+              <span class="me-status-pill" data-me-model-status hidden></span>
+              <span class="me-chevron" aria-hidden="true">›</span>
+            </button>
+            <button id="me-lab" class="me-setting-row" type="button" data-me-go="lab">
+              <span class="me-row-icon slate"><svg class="me-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg></span>
+              <span class="me-row-copy"><strong>AI 分析后台</strong><small>查看本机调用记录与诊断信息</small></span>
+              <span class="me-chevron" aria-hidden="true">›</span>
+            </button>
+          </div>
+        </section>
+      </section>
+      <section id="me-guest-ai-panel" class="me-view" data-me-panel="guest-ai" aria-labelledby="me-guest-ai-title" hidden>
+        <header class="me-detail-head">
+          <button type="button" class="me-back-link" data-me-go="application">‹ 应用设置</button>
+          <h3 id="me-guest-ai-title" class="me-view-title" tabindex="-1">AI 与伴读</h3>
+        </header>
+        <form id="guest-model-settings-form" class="guest-model-settings me-model-form" autocomplete="off">
+          <fieldset id="guest-model-source" class="guest-model-section" disabled>
+            <legend>模型来源</legend>
+            <div class="model-choice-grid">
+              <label class="model-choice">
+                <input type="radio" name="guest-model-source" value="official" checked>
+                <span class="model-choice-copy"><strong>官方模型</strong><small id="guest-official-model-help">由鱼悦读提供，无需配置 Key</small></span>
+              </label>
+              <label class="model-choice">
+                <input type="radio" name="guest-model-source" value="personal">
+                <span class="model-choice-copy"><strong>我的 API Key</strong><small>直接连接 DeepSeek，使用你自己的额度</small></span>
+              </label>
+            </div>
+          </fieldset>
+          <fieldset id="guest-model-personal" class="guest-model-section" hidden disabled>
+            <legend>DeepSeek API Key</legend>
+            <input id="guest-model-key" type="password" maxlength="512" autocomplete="off" spellcheck="false" autocapitalize="none" aria-labelledby="guest-model-key-label" aria-describedby="guest-model-key-help" placeholder="粘贴你的 API Key">
+            <label id="guest-model-key-label" class="visually-hidden" for="guest-model-key">DeepSeek API Key</label>
+            <p id="guest-model-key-help" class="app-setting-help">Key 保存在当前浏览器，切回官方模型时仍会保留。</p>
+            <div class="guest-model-actions">
+              <button id="guest-model-test" type="button">测试连接</button>
+              <button id="guest-model-clear" class="danger-quiet" type="button" hidden>移除密钥</button>
+            </div>
+          </fieldset>
+          <fieldset id="guest-model-insights" class="guest-model-section" disabled>
+            <legend>自动洞察</legend>
+            <label class="guest-model-automatic"><input id="guest-model-automatic" type="checkbox">阅读时自动洞察</label>
+            <p id="guest-model-insight-help" class="app-setting-help">开启后分析当前阅读页，可预读同一章节的前后页。0 页表示该方向不预读。</p>
+            <div class="guest-model-range">
+              <label for="guest-model-previous">前面的页
+                <select id="guest-model-previous" aria-describedby="guest-model-insight-help"></select>
+              </label>
+              <label for="guest-model-next">后面的页
+                <select id="guest-model-next" aria-describedby="guest-model-insight-help"></select>
+              </label>
+            </div>
+          </fieldset>
+          <div class="me-save-bar guest-model-save-bar">
+            <p id="guest-model-status" role="status" aria-live="polite"></p>
+            <button id="guest-model-save" type="submit" class="primary" disabled>保存设置</button>
+          </div>
+        </form>
+      </section>
+      <section id="me-model-panel" class="me-view" data-me-panel="model" aria-label="模型与连接" data-local-only hidden>
+        <div id="me-model-mount"></div>
+      </section>
+      <section id="me-lab-panel" class="me-view" data-me-panel="lab" aria-labelledby="me-lab-title" data-local-only hidden>
+        <header class="me-detail-head">
+          <button class="me-back-link" type="button" data-me-go="application">‹ 应用设置</button>
+          <p class="me-kicker">本机工具</p>
+          <h3 id="me-lab-title" class="me-view-title" tabindex="-1">AI 分析后台</h3>
+          <p>查看本机调用记录与诊断信息。</p>
+        </header>
+        <div class="me-row-list">
+          <a class="me-setting-row" href="/admin/ai"><span class="me-row-icon slate"><svg class="me-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg></span><strong>打开分析后台</strong><span class="me-chevron" aria-hidden="true">›</span></a>
+        </div>
+      </section>
+      <section id="me-support-panel" class="me-view" data-me-panel="support" aria-labelledby="me-support-title" data-local-only hidden>
+        <header class="me-detail-head">
+          <button class="me-back-link" type="button" data-me-go="overview">‹ 我的</button>
+          <p class="me-kicker">帮助与反馈</p>
+          <h3 id="me-support-title" class="me-view-title" tabindex="-1">需要什么帮助？</h3>
+        </header>
+        <div class="me-row-list">
+          <button id="me-feedback" class="me-setting-row" type="button" data-me-go="feedback">
+              <span class="me-row-icon clay"><svg class="me-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v12H9l-5 4zM8 9h8M8 13h5"/></svg></span>
+              <span class="me-row-copy"><strong>反馈与建议</strong><small>报告问题，或告诉我们哪里可以更好</small></span>
+              <span class="me-chevron" aria-hidden="true">›</span>
+            </button>
+          <details class="me-guide">
+            <summary class="me-setting-row">
+              <span class="me-row-icon sage"><svg class="me-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4.4 1.6c-1 .9-1.9 1.4-1.9 2.9M12 17h.01"/></svg></span>
+              <span class="me-row-copy"><strong>使用帮助</strong><small>导入、阅读与会意</small></span>
+              <span class="me-chevron" aria-hidden="true">›</span>
+            </summary>
+            <ul>
+              <li>在书架右上角打开导入菜单，可以选择文件或粘贴文章。</li>
+              <li>打开书籍后，在阅读工具栏调整字号、字体和纸色。</li>
+              <li>点击正文带虚线的句段查看会意，也可以选中文本后点击「AI 理解」。</li>
+            </ul>
+          </details>
+        </div>
+      </section>
+      <section id="me-feedback-panel" class="me-view" data-me-panel="feedback" aria-labelledby="me-feedback-title" data-local-only hidden>
+        <header class="me-detail-head">
+          <button class="me-back-link" type="button" data-me-go="support">‹ 帮助与反馈</button>
+          <p class="me-kicker">帮助与反馈</p>
+          <h3 id="me-feedback-title" class="me-view-title" tabindex="-1">反馈与建议</h3>
+          <p>请描述遇到的问题或你希望改进的地方。</p>
+        </header>
+        <form id="me-feedback-form" class="me-feedback-form">
+          <label for="me-feedback-message">反馈内容</label>
+          <textarea id="me-feedback-message" rows="6" maxlength="2000" required placeholder="例如：在手机上调整字号后，希望返回书架时保留刚才的位置"></textarea>
+          <label for="me-feedback-contact">联系方式（选填）</label>
+          <input id="me-feedback-contact" type="text" maxlength="200" placeholder="邮箱或微信号">
+          <div class="me-save-bar"><p id="me-feedback-status" role="status">反馈会保存到本机后台</p><button id="me-feedback-submit" class="primary" type="submit">提交反馈</button></div>
+        </form>
+        <a class="me-feedback-contact-link" href="/feedback">查看联系方式</a>
+      </section>
+    </div>
+  </dialog>
+  <dialog id="public-account" class="settings public-account-dialog" aria-labelledby="public-account-title">
+    <div class="settings-head">
+      <h2 id="public-account-title">鱼悦读账号</h2>
+      <button id="close-public-account" class="quiet-close" type="button" aria-label="关闭账号">×</button>
+    </div>
+    <div class="public-account-content">
+      <section id="public-account-guest">
+        <p class="settings-intro">登录后，每天可生成 <strong id="public-daily-limit">100</strong> 条会意。登录只用于官网在线体验，不会关联或上传本机安装版的书库与评价。</p>
+        <form id="public-account-form">
+          <label for="public-username">用户名</label>
+          <input id="public-username" type="text" autocomplete="username" maxlength="64" required>
+          <label for="public-password">密码</label>
+          <input id="public-password" type="password" autocomplete="current-password" minlength="8" maxlength="256" required>
+          <p id="public-account-status" role="status"></p>
+          <div class="settings-footer">
+            <button id="public-register" type="button">注册新账号</button>
+            <button id="public-login" class="primary" type="submit">登录并继续</button>
+          </div>
+        </form>
+      </section>
+      <section id="public-account-signed" hidden>
+        <p class="public-account-user">已登录：<strong id="public-account-name"></strong></p>
+        <p id="public-account-quota" class="public-account-quota"></p>
+        <button id="public-logout" type="button">退出登录</button>
+      </section>
+    </div>
+  </dialog>
+  <dialog id="reader-profile-prompt" class="settings reader-profile-dialog" aria-labelledby="reader-profile-prompt-title">
+    <div class="settings-head">
+      <h2 id="reader-profile-prompt-title">设置讲解偏好</h2>
+      <button id="close-reader-profile-prompt" class="quiet-close" type="button" aria-label="关闭阅读偏好">×</button>
+    </div>
+    <form id="reader-profile-prompt-form" class="reader-profile-prompt-form">
+      <p class="settings-intro">第一次生成新的个性化会意前，可以选择你习惯的讲解方式。暂时跳过也仍可继续使用已有会意和手动追问。</p>
+      <fieldset id="reader-profile-prompt-depth-options" class="reader-depth-options">
+        <legend>自己偏好的语言深度</legend>
+        <label class="reader-depth-option">
+          <input type="radio" name="reader-profile-prompt-depth" value="plain">
+          <span><strong>通俗易懂</strong><small>大白话讲解，少用生僻词</small></span>
+        </label>
+        <label class="reader-depth-option">
+          <input type="radio" name="reader-profile-prompt-depth" value="daily" checked>
+          <span><strong>日常交流</strong><small>标准普通话，适度引入成语/典故</small></span>
+        </label>
+        <label class="reader-depth-option">
+          <input type="radio" name="reader-profile-prompt-depth" value="professional">
+          <span><strong>适度专业</strong><small>包含一定专业术语，注重逻辑</small></span>
+        </label>
+        <label class="reader-depth-option">
+          <input type="radio" name="reader-profile-prompt-depth" value="academic">
+          <span><strong>学术严谨</strong><small>深度解析，保留专业门槛</small></span>
+        </label>
+      </fieldset>
+      <label for="reader-profile-prompt-companion">你希望怎样讨论书中的内容？</label>
+      <textarea id="reader-profile-prompt-companion" rows="3" maxlength="120" placeholder="例如：简明直接、耐心举例，或在关键处启发我思考"></textarea>
+      <p id="reader-profile-prompt-status" role="status"></p>
+      <div class="settings-footer">
+        <button id="reader-profile-prompt-skip" type="button">暂时跳过</button>
+        <button id="reader-profile-prompt-save" class="primary" type="submit">保存并继续</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="model-settings" class="settings" aria-labelledby="settings-title">
+    <div class="settings-head">
+      <h2 id="settings-title">模型与连接</h2>
+      <button id="close-settings" type="button" aria-label="关闭模型设置">×</button>
+    </div>
+    <form id="model-form" class="me-model-form" novalidate>
+      <header class="me-detail-head" id="me-model-heading" hidden>
+        <button type="button" class="me-back-link" data-me-go="application">‹ 应用设置</button>
+        <p class="me-kicker">AI 与数据</p>
+        <div class="me-model-title-row">
+          <h2 id="me-model-title" class="me-detail-title" tabindex="-1">模型与连接</h2>
+          <span class="me-status-pill" data-me-model-status hidden></span>
+        </div>
+      </header>
+      <p class="settings-intro">先选择请求格式，再选择模型服务。API 密钥保存在本机。导入分析和阅读补充会把所需的文本发送到你配置的接口。</p>
+      <ol class="model-steps" aria-label="模型配置步骤">
+        <li><span aria-hidden="true">1</span>接口模板</li>
+        <li><span aria-hidden="true">2</span>模型服务</li>
+        <li><span aria-hidden="true">3</span>连接信息</li>
+      </ol>
+      <section class="model-step" aria-labelledby="model-template-title">
+        <div class="model-step-head">
+          <span aria-hidden="true">1</span>
+          <div><h3 id="model-template-title">选择接口模板</h3><p>决定如何向模型服务发送请求。</p></div>
+        </div>
+        <div class="model-choice-grid" role="radiogroup" aria-labelledby="model-template-title">
+          <label class="model-choice">
+            <span class="model-choice-mark" aria-hidden="true">{ }</span>
+            <span class="model-choice-copy"><strong>OpenAI 模板</strong><small>Chat Completions，适配常见兼容服务</small></span>
+            <input type="radio" name="model-template" id="model-template-chat" data-model-template="chat" checked>
+          </label>
+          <label class="model-choice">
+            <span class="model-choice-mark" aria-hidden="true">R</span>
+            <span class="model-choice-copy"><strong>Responses 模板</strong><small>Responses API，支持结构化输出</small></span>
+            <input type="radio" name="model-template" id="model-template-responses" data-model-template="responses">
+          </label>
+        </div>
+      </section>
+      <section class="model-step" aria-labelledby="model-provider-title">
+        <div class="model-step-head">
+          <span aria-hidden="true">2</span>
+          <div><h3 id="model-provider-title">选择模型服务</h3><p>选择后填入该服务的默认接口地址和模型名。</p></div>
+        </div>
+        <div class="model-choice-grid" role="radiogroup" aria-labelledby="model-provider-title">
+          <label class="model-choice">
+            <span class="model-choice-mark model-mark-deepseek" aria-hidden="true">D</span>
+            <span class="model-choice-copy"><strong>DeepSeek</strong><small>直连 DeepSeek 服务</small></span>
+            <input type="radio" name="model-provider" id="model-provider-deepseek" data-model-provider="deepseek">
+          </label>
+          <label class="model-choice">
+            <span class="model-choice-mark model-mark-opencode" aria-hidden="true">&lt;/&gt;</span>
+            <span class="model-choice-copy"><strong>OpenCode Go</strong><small>默认模型 deepseek-v4.1-flash</small></span>
+            <input type="radio" name="model-provider" id="model-provider-opencode" data-model-provider="opencode" checked>
+          </label>
+        </div>
+      </section>
+      <section class="model-step" aria-labelledby="model-connection-title">
+        <div class="model-step-head">
+          <span aria-hidden="true">3</span>
+          <div><h3 id="model-connection-title">填写连接信息</h3><p id="model-composition" aria-live="polite"></p></div>
+        </div>
+        <div class="model-connection">
+          <label for="model-key" id="model-key-field-label">OpenCode API 密钥</label>
+          <input id="model-key" type="password" autocomplete="new-password" maxlength="4096">
+          <details id="model-settings-advanced" class="settings-advanced">
+            <summary>高级设置</summary>
+            <label for="model-name">模型名</label>
+            <input id="model-name" type="text" value="deepseek-v4.1-flash" maxlength="200" required spellcheck="false">
+            <label for="model-url">接口地址</label>
+            <input id="model-url" type="url" value="https://opencode.ai/inference/go/openai/v1/chat/completions" maxlength="2048" required spellcheck="false">
+          </details>
+          <label id="clear-model-key-label" class="settings-check" hidden>
+            <input id="clear-model-key" type="checkbox">清除已保存的密钥
+          </label>
+        </div>
+      </section>
+      <p id="model-settings-status" role="status"></p>
+      <div class="settings-footer model-save-bar">
+        <button id="test-model" type="button" disabled>测试连接</button>
+        <button id="save-model" class="primary" type="submit" disabled>保存设置</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="book-settings" class="settings book-settings" aria-labelledby="book-settings-title">
+    <div class="settings-head">
+      <h2 id="book-settings-title">书籍设置</h2>
+      <button id="close-book-settings" type="button" aria-label="关闭书籍设置">×</button>
+    </div>
+    <div class="book-settings-content">
+      <section class="book-setting-group book-info-group" aria-labelledby="book-info-heading">
+        <h3 id="book-info-heading">书籍信息</h3>
+        <p id="book-settings-name" class="book-setting-name"></p>
+        <p id="book-settings-type" class="book-setting-type" hidden></p>
+      </section>
+      <form id="book-settings-form">
+        <section class="book-setting-group background-reference-group" aria-labelledby="background-reference-heading">
+          <h3 id="background-reference-heading">背景参考</h3>
+          <label class="book-setting-option">
+            <input id="spoiler-free" type="checkbox" aria-describedby="spoiler-free-help" checked disabled>
+            <span class="book-setting-option-body">
+              <span class="book-setting-option-title">防剧透</span>
+              <span class="book-setting-option-note">限制每次分析使用的上下文</span>
+            </span>
+            </label>
+          <p id="spoiler-free-help" class="book-setting-help">开启后，会意只参考当前句和已经读过的前文；全书背景不会参与，依据不足时暂不提示。</p>
+          <p class="book-setting-help generation-help">模型根据书名和作者生成三部分参考：作者、写作背景（作者的人生处境与时代背景）、书籍内容。</p>
+          <button id="generate-book-background" class="outlined book-setting-action" type="button" disabled>生成背景</button>
+          <p id="book-background" class="book-background-text" hidden></p>
+        </section>
+        <section class="book-setting-group status-group" aria-labelledby="book-status-heading">
+          <h3 id="book-status-heading">状态</h3>
+          <p id="book-settings-status" class="book-setting-help" role="status"></p>
+          <button id="retry-book-settings" class="book-setting-action" type="button" hidden>重新读取设置</button>
+        </section>
+        <section class="book-setting-group final-actions-group" aria-labelledby="final-actions-heading">
+          <h3 id="final-actions-heading">最终操作</h3>
+          <div class="book-settings-actions">
+            <button id="save-book-settings" class="primary book-setting-action" type="submit" disabled>保存设置</button>
+            <button id="reset-book-settings" class="outlined book-setting-action" type="button" aria-describedby="reset-book-settings-help" disabled>恢复默认</button>
+          </div>
+          <p id="reset-book-settings-help" class="book-setting-help">恢复本书的防剧透默认值，停用背景参考，保留已生成的背景、阅读进度和批注。</p>
+        </section>
+      </form>
+    </div>
+  </dialog>
+  <dialog id="shelf-book-remove-dialog" class="settings shelf-book-remove-dialog" aria-labelledby="shelf-book-remove-title" aria-describedby="shelf-book-remove-book shelf-book-remove-description">
+    <div class="settings-head shelf-book-remove-head">
+      <h2 id="shelf-book-remove-title">移出书架？</h2>
+    </div>
+    <div class="shelf-book-remove-content">
+      <p id="shelf-book-remove-book" class="shelf-book-remove-book"></p>
+      <p id="shelf-book-remove-description" class="shelf-book-remove-description"></p>
+      <p id="shelf-book-remove-status" class="shelf-book-remove-status" role="status"></p>
+    </div>
+    <div class="settings-footer shelf-book-remove-actions">
+      <button id="shelf-book-remove-cancel" class="outlined" type="button" autofocus>取消</button>
+      <button id="shelf-book-remove-confirm" class="shelf-book-remove-confirm" type="button">移出书架</button>
+    </div>
+  </dialog>
+
+</body>
+</html>
