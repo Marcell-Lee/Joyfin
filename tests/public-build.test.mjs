@@ -66,6 +66,17 @@ test('public build is portable, complete and contains no personal data', { timeo
   assert.deepEqual(catalog.books, []);
   assert.deepEqual(await readFile(join(outputDir, 'books/sample.epub')), await readFile(join(root, 'app/sample.epub')));
   assert.deepEqual(await readFile(join(outputDir, 'LICENSE')), await readFile(join(root, 'LICENSE')));
+  assert.deepEqual(await readFile(join(outputDir, 'vendor/pdfjs/LICENSE')),
+    await readFile(join(root, 'app/vendor/pdfjs/LICENSE')));
+  const preview = await servePublicBuild(outputDir);
+  t.after(() => preview.close());
+  for (const module of ['pdf.mjs', 'pdf.worker.mjs', 'wasm/openjpeg_nowasm_fallback.js']) {
+    const response = await fetch(new URL(`/vendor/pdfjs/${module}`, preview.address));
+    assert.equal(response.status, 200, module);
+    assert.match(response.headers.get('Content-Type'), /javascript/);
+    await response.arrayBuffer();
+  }
+
 
   for (const path of [
     'data', 'data/easy2read.sqlite', 'easy2read.sqlite', '.env',

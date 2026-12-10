@@ -105,7 +105,8 @@ function withBookReading(book, reading) {
 export function saveGuestImportedBook(file, record) {
   const { id, title, author = '', format, formatVersion, mediaType, spoilerFree, type } = record ?? {};
   const storageExt = String(record?.storageExt || record?.extension || format).replace(/^\./, '');
-  const validFormat = format === 'epub' && storageExt === 'epub' && mediaType === 'application/epub+zip';
+  const validFormat = (format === 'epub' && storageExt === 'epub' && mediaType === 'application/epub+zip') ||
+    (format === 'pdf' && storageExt === 'pdf' && mediaType === 'application/pdf');
   if (!(file instanceof Blob) || !file.size || file.size > 40 * 1024 * 1024 || !isIdentifier(id) ||
       !validFormat || !shortText(title, 300) || !title.trim() || !shortText(author, 300)) {
     throw apiError('无法导入这个文档，请检查文件和书籍信息。', 400);

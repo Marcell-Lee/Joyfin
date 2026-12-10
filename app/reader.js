@@ -516,7 +516,7 @@ if (guestGuide) {
 }
 if (publicConfig) {
   if (publicConfig.guestReading) {
-    $('file').accept = '.epub,application/epub+zip';
+    $('file').accept = '.epub,.pdf,application/epub+zip,application/pdf';
     $('analyze-article').textContent = '继续';
   } else {
     for (const id of ['import', 'import-article', 'shelf-import-control']) $(id).hidden = true;
@@ -1808,7 +1808,7 @@ function renderImport(session) {
   if (!isReviewingImport(session)) return;
   $('import-review-status').textContent = session.status;
   $('import-review-form').hidden = !session.draft || Boolean(session.existing);
-  $('import-background').hidden = Boolean(guestGuide);
+  $('import-background').hidden = Boolean(guestGuide || session.source?.format === 'pdf');
   for (const id of ['import-title', 'import-author', 'import-type', 'import-spoiler', 'confirm-import']) {
     $(id).disabled = session.busy || !session.draft;
   }
@@ -1849,7 +1849,7 @@ function showImportDraft(session, draft, values) {
   $('import-metadata-text').textContent = excerpts.join('\n');
   $('import-reason').textContent =
     `建议：${importTypes[draft.type] || importTypes.unknown}，${draft.spoilerFree ? '开启' : '关闭'}防剧透。${draft.reason || ''}`;
-  $('import-background-text').textContent = draft.background;
+  $('import-background-text').textContent = draft.background || '';
 }
 
 async function requestImportAnalysis(session, values) {
@@ -1932,18 +1932,18 @@ async function beginImport(file, articleMetadata) {
     const bookId = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
     session.source = { ...source, bookId };
     session.busy = false;
-    if (guestGuide) {
+    if (guestGuide || source.format === 'pdf') {
       const books = await api('/api/books');
       if (!isReviewingImport(session)) return;
       const existing = books.find(book => book.id === bookId);
       if (existing) showExistingImport(session, existing);
       else {
-        const title = source.title || file.name.replace(/\.epub$/i, '').slice(0, 180) || '未命名文档';
+        const title = source.title || file.name.replace(/\.(?:epub|pdf)$/i, '').slice(0, 180) || '未命名文档';
         showImportDraft(session, { title, author: source.author, type: 'unknown', spoilerFree: true });
         if (!source.title) $('import-title-source').textContent = '请确认或填写标题。';
         $('import-author-source').textContent = source.author ? '来自文件信息。' : '作者可留空。';
         $('import-reason').textContent = '';
-        session.status = '文档和阅读记录保存在当前浏览器。';
+        session.status = guestGuide ? '文档和阅读记录保存在当前浏览器。' : '请确认 PDF 的书籍信息。';
       }
       return;
     }
@@ -1971,7 +1971,7 @@ async function confirmImport() {
   const savedDraft = session.draft;
   let analyzing = false;
   try {
-    if (!guestGuide && (session.retryAnalysis || values.title !== savedDraft.title || values.author !== savedDraft.author)) {
+    if (!guestGuide && session.source.format !== 'pdf' && (session.retryAnalysis || values.title !== savedDraft.title || values.author !== savedDraft.author)) {
       analyzing = true;
       session.status = '正在根据确认的信息更新背景…';
       renderImport(session);
@@ -1991,7 +1991,7 @@ async function confirmImport() {
     }) : await api('/api/books', {
       method: 'POST', body: session.file,
       headers: { 'Content-Type': session.source.mediaType,
-        'X-Import-Draft': session.draft.draftId,
+        ...(session.draft.draftId && { 'X-Import-Draft': session.draft.draftId }),
         'X-Book-Title': encodeURIComponent(values.title),
         'X-Book-Author': encodeURIComponent(values.author),
         'X-Book-Type': values.type,
@@ -2005,7 +2005,7 @@ async function confirmImport() {
     else await openImportedRecord(session, record);
   } catch (error) {
     if (!isReviewingImport(session)) return;
-    session.retryAnalysis = !guestGuide && (analyzing || error.status === 409);
+    session.retryAnalysis = !guestGuide && session.source.format !== 'pdf' && (analyzing || error.status === 409);
     session.status = guestGuide ? (error.message || '无法保存到当前浏览器，请重试。') : bookSettingsError(error);
   } finally {
     session.busy = false;
@@ -3783,6 +3783,7 @@ function relocate(session, detail, generate = true, delay = 180) {
     session.prefetchedPages = null;
   }
   session.location = detail;
+  if (session.book?.isPDF) syncPdfControls(session);
   const index = currentDoc && session.indices?.get(currentDoc);
   const analysisExcluded = Boolean(session.book?.sections?.[index ?? detail.section?.current]?.excludeFromAnalysis);
   if (analysisExcluded !== Boolean(session.analysisExcluded)) {
@@ -3798,12 +3799,20 @@ function relocate(session, detail, generate = true, delay = 180) {
   $('progress').textContent = Math.round(fraction * 100) + '%';
   $('chapter').textContent = detail.tocItem?.label || '';
   void saveLocation(session);
-  setStatus('');
+  const pdfText = session.book?.isPDF && currentDoc?.querySelector('[data-pdf-text]');
+  const imageOnly = Boolean(pdfText && !pdfText.textContent.trim());
+  if (session.book?.isPDF) $('pdf-text-status').hidden = !imageOnly;
+  setStatus(imageOnly ? '本页没有可提取的文字' : '');
   session.timer = setTimeout(() => {
     if (active !== session || version !== session.version) return;
     const shouldGenerate = session.shouldGenerate;
     session.shouldGenerate = false;
     if (analysisExcluded) return;
+    if (imageOnly) {
+      setPageLoading(session, false, version);
+      if (shouldGenerate && !guestGuide) scheduleSentencePrefetch(session, () => active === session && version === session.version);
+      return;
+    }
     if (guestGuide && session.id !== 'sample') {
       if (index != null) {
         void markGuestChapter(session, index);
@@ -3864,6 +3873,11 @@ async function buildSentenceTargets(session, index, range) {
   if (session.book?.sections?.[index]?.excludeFromAnalysis) return [];
   const extractionStarted = performance.now();
   const doc = range.startContainer.ownerDocument;
+  const pdfText = session.book.isPDF && doc.querySelector('[data-pdf-text]');
+  if (pdfText) {
+    range = doc.createRange();
+    range.selectNodeContents(pdfText);
+  }
   const rawTargets = pageSentenceTargets(session.view, index, range, {
     spoilerFree: session.spoilerFree,
   });
@@ -3906,7 +3920,7 @@ async function analyze(session, version, generate) {
       const targets = await buildSentenceTargets(session, index, range);
       if (!isCurrent()) return;
       if (!targets.length) {
-        setStatus(updateSupplementButton(session) ? '' : '本页没有可定位的正文');
+        setStatus(updateSupplementButton(session) ? '' : session.book.isPDF ? '本页没有可提取的文字' : '本页没有可定位的正文');
         if (generate) scheduleSentencePrefetch(session, isCurrent);
         return;
       }
@@ -3945,6 +3959,23 @@ async function analyze(session, version, generate) {
 
 function requestSentencePage(session, targets, chapter, generate, refresh = false,
   { traceClient = true, signal, onBatch } = {}) {
+  if (session.book?.isPDF && targets.length) {
+    const index = session.view.resolveCFI(targets[0].cfi).index;
+    chapter = session.book.pageList[index]?.label;
+  }
+  if (session.book?.isPDF && targets.length > 100) {
+    return (async () => {
+      const result = { state: 'ready', sentences: [] };
+      for (let offset = 0; offset < targets.length; offset += 100) {
+        if (signal?.aborted) throw signal.reason;
+        const batch = await requestSentencePage(session, targets.slice(offset, offset + 100),
+          chapter, generate, refresh, { traceClient, signal, onBatch });
+        result.sentences.push(...batch.sentences);
+        if (batch.state !== 'ready') result.state = batch.state;
+      }
+      return result;
+    })();
+  }
   return sendJson(`/api/books/${session.id}/sentence-supplements`, 'POST', {
     targets: targets.map(target => ({
       id: target.id,
@@ -4017,6 +4048,38 @@ function scheduleGuestInsights(session, version, index, range, shouldGenerate) {
   }).catch(reportFailure);
 }
 
+async function prefetchAdjacentPdfPages(session, index, isCurrent) {
+  // Local prefetch follows source-page boundaries even in reflow mode.
+  const state = session.pdfPrefetched ??= new Set();
+  for (const page of [index + 1, index - 1]) {
+    const section = session.book.sections[page];
+    if (!isCurrent()) return;
+    if (!section || state.has(page)) continue;
+    state.add(page);
+    try {
+      const doc = await section.createDocument();
+      if (!isCurrent()) { state.delete(page); return; }
+      const range = doc.createRange();
+      range.selectNodeContents(doc.body);
+      const targets = await buildSentenceTargets(session, page, range);
+      if (!isCurrent()) { state.delete(page); return; }
+      if (!targets.length) continue;
+      const options = { traceClient: false };
+      const cached = await requestSentencePage(session, targets, undefined, false, false, options);
+      if (!isCurrent()) { state.delete(page); return; }
+      const missing = writableSentenceMisses(cached, new Map(targets.map(target => [target.id, target])));
+      if (!missing.length) {
+        if (cached.state === 'unconfigured') state.delete(page);
+        continue;
+      }
+      const result = await requestSentencePage(session, missing, undefined, true, false, options);
+      if (!result.sentences.every(analysis => analysis.covered)) state.delete(page);
+    } catch {
+      state.delete(page);
+    }
+  }
+}
+
 function prefetchSurroundingSentencePages(session) {
   const renderer = session.view.renderer;
   const current = renderer.getContents?.()[0];
@@ -4071,7 +4134,11 @@ function prefetchSurroundingSentencePages(session) {
 
 function scheduleSentencePrefetch(session, isCurrent) {
   requestAnimationFrame(() => setTimeout(() => {
-    if (isCurrent()) prefetchSurroundingSentencePages(session);
+    if (!isCurrent()) return;
+    if (session.book?.isPDF) {
+      const index = session.location?.section?.current;
+      if (Number.isInteger(index)) void prefetchAdjacentPdfPages(session, index, isCurrent);
+    } else prefetchSurroundingSentencePages(session);
   }, 0));
 }
 
@@ -4977,6 +5044,7 @@ async function openBook(record, parsed, {
   source = null,
   catalogState = null,
   historyMode = 'push',
+  generateOnOpen = true,
 } = {}) {
   const token = ++opening;
   shelfBookActions?.close();
@@ -4987,6 +5055,14 @@ async function openBook(record, parsed, {
   clearUndoPrompts();
   $('shelf-status').textContent = '正在打开…';
   let book = parsed;
+  const pdfLayout = record.format === 'pdf' && pdfPreference(record.id, 'layout') === 'text'
+    ? 'text' : 'original';
+  if (book?.isPDF && book.pdfLayout !== pdfLayout) {
+    book.destroy();
+    book = undefined;
+  }
+  const savedZoom = pdfPreference(record.id, 'zoom');
+  const pdfZoom = ['fit-width', 'fit-page', '1', '1.5', '2'].includes(savedZoom) ? savedZoom : 'fit-width';
   const returnSource = source || history.state?.bookSource ||
     (!catalogPage.hidden ? 'catalog' : 'shelf');
   const savedCatalogState = catalogState || history.state?.catalogState || catalogRestoreState ||
@@ -5009,7 +5085,7 @@ async function openBook(record, parsed, {
         ? publicConfig.sampleUrl || './api/books/sample.epub'
         : record.fileUrl || `/api/books/${record.id}/file`);
       if (!response.ok) throw new Error('无法读取书籍文件。');
-      book = (await openDocument(await response.blob(), record)).book;
+      book = (await openDocument(await response.blob(), { ...record, pdfLayout })).book;
     }
     if (token !== opening) { book.destroy(); return; }
     dispose();
@@ -5029,14 +5105,15 @@ async function openBook(record, parsed, {
     $('chapter').textContent = '';
     $('return-from-evidence').hidden = true;
     $('progress').textContent = '0%';
+    $('pdf-text-status').hidden = true;
     setStatus('正在打开…');
     const view = document.createElement('foliate-view');
     view.tabIndex = 0;
     viewport.append(view);
-    const session = { id: record.id, record, view, book, items: new Map(), paragraphNotes: new Map(), indices: new WeakMap(),
+    const session = { id: record.id, record, view, book, pdfLayout, pdfZoom, items: new Map(), paragraphNotes: new Map(), indices: new WeakMap(),
       personalItems: new Map(), personalRendering: Promise.resolve(), hiddenSupplements: new Set(),
       manualSections: new Map(), manualPending: false,
-      version: 0, navigateBusy: true, generateOnMove: true, spoilerFree: record.spoilerFree !== false,
+      version: 0, navigateBusy: true, generateOnMove: generateOnOpen, spoilerFree: record.spoilerFree !== false,
       catalogPreview: Boolean(record.catalogPreview), addingToShelf: false, fishHistoryOpening: !publicAccount };
     active = session;
     if (guestGuide && record.id === publicConfig.bookId) {
@@ -5150,6 +5227,8 @@ async function openBook(record, parsed, {
       return;
     }
     view.renderer.setAttribute('reader-gestures', '');
+    if (book.isPDF && view.isFixedLayout) view.renderer.setAttribute('zoom', session.pdfZoom);
+    syncPdfControls(session);
     syncReaderPreferences();
     if (!session.catalogPreview && !session.guestGuideActive && fishDisplayMode === 'chat' &&
         (workspace.isSideBySide() || localStorage.getItem('fish-chat-open') === 'true')) {
@@ -5193,7 +5272,7 @@ async function openBook(record, parsed, {
     if (!view.lastLocation) throw new Error('无法打开书籍正文。');
     session.navigateBusy = false;
     session.generateOnMove = false;
-    relocate(session, view.lastLocation, !session.catalogPreview, 0);
+    relocate(session, view.lastLocation, !session.catalogPreview && generateOnOpen, 0);
     if (!session.catalogPreview) void loadPersonalAnnotations(session);
     await loadFishHistory(session, true);
     if (session !== active) return;
@@ -5272,7 +5351,10 @@ function keyboard(event) {
   event.preventDefault();
   if (key === 'ArrowDown' || key === 'ArrowUp') {
     const next = key === 'ArrowDown';
-    if (active.view.renderer?.scrolled) {
+    const renderer = active.view.renderer;
+    if (active.book.isPDF && active.view.isFixedLayout && renderer.scrollHeight > renderer.clientHeight) {
+      renderer.scrollBy({ top: next ? 56 : -56 });
+    } else if (renderer?.scrolled) {
       const session = active;
       void navigate(session, () => next ? session.view.next(48) : session.view.prev(48));
     } else turn(next);
@@ -5302,6 +5384,12 @@ function bindPageGestures(target, getSession) {
     const horizontal = Math.abs(event.deltaX) > Math.abs(event.deltaY);
     const delta = horizontal ? event.deltaX : event.deltaY;
     if (!delta) return;
+    if (session.book.isPDF && session.view.isFixedLayout) {
+      const renderer = session.view.renderer;
+      const scrollable = horizontal ? renderer.scrollWidth > renderer.clientWidth :
+        renderer.scrollHeight > renderer.clientHeight;
+      if (scrollable) return;
+    }
     event.preventDefault();
     if (deltaMode !== 0) {
       if (horizontal) turnAcross(session, delta > 0);
@@ -5341,6 +5429,10 @@ function bindPageGestures(target, getSession) {
     const session = getSession();
     if (!canGestureTurn(session) || session.view?.renderer?.scrolled ||
         event.touches.length !== 1 || selectionActive()) return;
+    if (session.book.isPDF && session.view.isFixedLayout) {
+      const renderer = session.view.renderer;
+      if (renderer.scrollWidth > renderer.clientWidth || renderer.scrollHeight > renderer.clientHeight) return;
+    }
     if (event.target.closest?.('a[href], button, input, textarea, select, [contenteditable]')) return;
     const finger = event.touches[0];
     touch = { session, id: finger.identifier, x: finger.clientX, y: finger.clientY };
@@ -5390,6 +5482,26 @@ function syncReaderPalette() {
     button.setAttribute('aria-pressed', String(theme === paperTheme));
   }
   $('reader-light-mode').value = appearanceMode;
+}
+
+function pdfPreference(bookId, key, value) {
+  try {
+    const storageKey = `joyfin-pdf-${key}:${bookId}`;
+    if (value === undefined) return localStorage.getItem(storageKey);
+    localStorage.setItem(storageKey, value);
+  } catch {}
+}
+
+function syncPdfControls(session) {
+  const pdf = session?.book.isPDF;
+  $('pdf-controls').hidden = !pdf;
+  if (!pdf) return;
+  $('pdf-layout').value = session.pdfLayout;
+  $('pdf-zoom-control').hidden = session.pdfLayout !== 'original';
+  $('pdf-zoom').value = session.pdfZoom;
+  $('pdf-page').max = String(session.book.sections.length);
+  $('pdf-page-count').textContent = '/ ' + session.book.sections.length;
+  $('pdf-page').value = String((session.location?.section?.current ?? 0) + 1);
 }
 
 function syncReaderPreferences() {
@@ -6102,6 +6214,31 @@ $('reader-custom-toggle').onclick = () => {
   const panel = $('reader-custom');
   panel.hidden = !panel.hidden;
   $('reader-custom-toggle').setAttribute('aria-expanded', String(!panel.hidden));
+};
+$('pdf-layout').onchange = async event => {
+  const session = active;
+  if (!session?.book.isPDF || session.navigateBusy) return;
+  const mode = event.target.value;
+  pdfPreference(session.id, 'layout', mode);
+  const record = { ...session.record, location: session.location?.cfi ?? session.record.location };
+  setToolPanel(null);
+  await openBook(record, undefined, { historyMode: 'replace', generateOnOpen: false });
+};
+$('pdf-zoom').onchange = event => {
+  if (!active?.book.isPDF || !active.view.isFixedLayout) return;
+  clearPersonalSelection();
+  closeNote();
+  active.pdfZoom = event.target.value;
+  pdfPreference(active.id, 'zoom', active.pdfZoom);
+  active.view.renderer.setAttribute('zoom', active.pdfZoom);
+};
+$('pdf-page-form').onsubmit = event => {
+  event.preventDefault();
+  const session = active;
+  const index = Number($('pdf-page').value) - 1;
+  if (!session?.book.isPDF || !session.book.sections[index]) return;
+  setToolPanel(null);
+  void navigate(session, () => session.view.goTo(index));
 };
 $('reader-light-mode').onchange = event => setAppearanceMode(event.target.value);
 for (const button of $('reader-type').querySelectorAll('[data-reader-theme]')) {

@@ -57,6 +57,12 @@ const documentFormats = {
     mediaType: 'application/epub+zip',
     storageExt: 'epub',
   },
+  pdf: {
+    mediaTypes: new Set(['application/pdf']),
+    extensions: new Set(['pdf']),
+    mediaType: 'application/pdf',
+    storageExt: 'pdf',
+  },
   mobi: {
     mediaTypes: new Set(['application/x-mobipocket-ebook', 'application/vnd.amazon.ebook']),
     extensions: new Set(['mobi', 'azw', 'azw3']),
@@ -187,8 +193,9 @@ const frontendFiles = new Map(await Promise.all(
     'assets/icons/whale-reader-outline.png', 'assets/icons/whale-reader-smile.png',
     'personal-annotations.js', 'import-content.js', 'chat-history.js', 'chat-markdown.js',
     'vendor/markdown-it/markdown-it.js',
-    'document-formats.js', 'formats/epub.js', 'formats/mobi.js',
-    'vendor/foliate/mobi.js', 'vendor/foliate/paginator.js', 'vendor/foliate/view.js', 'vendor/foliate/overlayer.js', 'vendor/foliate/vendor/fflate.js',
+    'document-formats.js', 'formats/epub.js', 'formats/mobi.js', 'formats/pdf.js',
+    'vendor/pdfjs/pdf.mjs', 'vendor/pdfjs/pdf.worker.mjs',
+    'vendor/foliate/fixed-layout.js', 'vendor/foliate/mobi.js', 'vendor/foliate/paginator.js', 'vendor/foliate/view.js', 'vendor/foliate/overlayer.js', 'vendor/foliate/vendor/fflate.js',
     'ai-admin.html', 'ai-admin.js', 'ai-admin.css', 'feedback.html', 'feedback.js', 'feedback.css'].map(async name =>
     [name, await readFile(resolve(app, name))])
 ));
@@ -203,7 +210,7 @@ const build = createHash('sha256')
   .update(await readFile(resolve(root, 'catalog/popularity.json')).catch(() => Buffer.alloc(0)))
   .update(Buffer.concat([...frontendFiles.values()])).digest('hex').slice(0, 12);
 const contentSecurityPolicy = [
-  "default-src 'none'", "script-src 'self'", "style-src 'self' 'unsafe-inline' blob:",
+  "default-src 'none'", "script-src 'self'", "worker-src 'self'", "style-src 'self' 'unsafe-inline' blob:",
   "manifest-src 'self'", "img-src 'self' blob: data:", "font-src 'self' blob: data:", "media-src blob: data:",
   "frame-src blob:", "connect-src 'self'", "base-uri 'none'",
   "form-action 'none'", "frame-ancestors 'none'",
@@ -972,6 +979,31 @@ function inspectUploadedMobi(bytes) {
   return { version: combination || version >= 8 ? 'kf8' : `mobi-${version}` };
 }
 
+async function inspectUploadedPdf(bytes) {
+  const version = /^%PDF-(\d+\.\d+)/.exec(bytes.subarray(0, 16).toString('ascii'))?.[1];
+  if (!version) fail(400, 'PDF 文件已损坏或格式无效。');
+  const { getDocument } = await import('./app/vendor/pdfjs/pdf.mjs');
+  const loading = getDocument({
+    data: new Uint8Array(bytes),
+    isEvalSupported: false,
+    useWasm: false,
+    stopAtErrors: true,
+    verbosity: 0,
+  });
+  try {
+    const pdf = await loading.promise;
+    if (!pdf.numPages) fail(400, 'PDF 文件没有可阅读的页面。');
+    await pdf.getPage(1);
+    return { version };
+  } catch (error) {
+    if (error.status) throw error;
+    if (error.name === 'PasswordException') fail(400, '这个 PDF 需要密码，请先解锁再导入。');
+    fail(400, 'PDF 文件已损坏或格式无效。');
+  } finally {
+    await loading.destroy().catch(() => {});
+  }
+}
+
 async function detectUploadedDocument(headers, bytes) {
   const requestedFormat = headers['x-document-format']?.trim().toLowerCase();
   const requestedVersion = headers['x-document-version']?.trim().toLowerCase();
@@ -980,7 +1012,8 @@ async function detectUploadedDocument(headers, bytes) {
   let format;
   let inspected;
   if (bytes.length >= 5 && bytes.subarray(0, 5).toString('ascii') === '%PDF-') {
-    fail(415, 'PDF 解析适配器尚未启用。');
+    format = 'pdf';
+    inspected = await inspectUploadedPdf(bytes);
   } else if (bytes.length >= 68 && bytes.subarray(60, 68).toString('ascii') === 'BOOKMOBI') {
     format = 'mobi';
     try {
@@ -1003,10 +1036,7 @@ async function detectUploadedDocument(headers, bytes) {
 
   const spec = documentFormats[format];
   const formatVersion = inspected.version;
-  if (format === 'epub' && requestedVersion && requestedVersion !== formatVersion) {
-    fail(400, '上传内容与文档版本标记不一致。');
-  }
-  if (format === 'mobi' && requestedVersion && requestedVersion !== formatVersion) {
+  if (requestedVersion && requestedVersion !== formatVersion) {
     fail(400, '上传内容与文档版本标记不一致。');
   }
   if (requestedExtension && !spec.extensions.has(requestedExtension)) {
@@ -1060,13 +1090,21 @@ async function importBook(req) {
     rejectStaleShelfWrite(id, requestSequence);
     const existing = getBook.get(id);
     const reviewed = headers['x-import-draft'] !== undefined;
+    const pdfImport = document.format === 'pdf';
     if (existing) return { ...publicBook(existing), spoilerFree: bookSettings(id).spoilerFree,
-      ...(reviewed && { alreadyImported: true }) };
+      ...((reviewed || pdfImport) && { alreadyImported: true }) };
 
     const title = importHeader(headers['x-book-title']);
     const author = importHeader(headers['x-book-author']);
     const confirmed = confirmedImport(headers, title, id);
-    await writeFile(resolve(files, `${id}.${document.storageExt}`), bytes);
+    const type = headers['x-book-type'];
+    const spoilerFree = headers['x-spoiler-free'];
+    if (pdfImport && ((type !== undefined && !importTypes.has(type)) ||
+        (spoilerFree !== undefined && !['true', 'false'].includes(spoilerFree)))) {
+      fail(400, 'PDF 的内容类型或防剧透设置无效。');
+    }
+    const path = resolve(files, `${id}.${document.storageExt}`);
+    await writeFile(path, bytes);
     let imported;
     db.exec('BEGIN');
     try {
@@ -1079,10 +1117,16 @@ async function importBook(req) {
         putBookSettings.run(id, 0, 0, Number(spoilerFree));
         putBackground.run(draft.background, id, draft.trace.id);
         imported = true;
+      } else if (changes && pdfImport && (type !== undefined || spoilerFree !== undefined)) {
+        const bookType = type ?? 'unknown';
+        const recommended = spoilerDefaultFor(bookType);
+        putBookImportDetails.run(id, bookType, '内容类型由导入时的人工确认确定。', Number(recommended));
+        putBookSettings.run(id, 0, 0, Number(spoilerFree === undefined ? recommended : spoilerFree === 'true'));
       }
       db.exec('COMMIT');
     } catch (error) {
       db.exec('ROLLBACK');
+      await rm(path, { force: true }).catch(() => {});
       throw error;
     }
     if (confirmed) {
@@ -3192,6 +3236,9 @@ const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
   '.css': 'text/css; charset=utf-8', '.epub': 'application/epub+zip',
   '.mobi': 'application/x-mobipocket-ebook', '.azw': 'application/x-mobipocket-ebook',
   '.azw3': 'application/vnd.amazon.ebook', '.pdf': 'application/pdf',
+  '.mjs': 'text/javascript; charset=utf-8', '.wasm': 'application/wasm',
+  '.ttf': 'font/ttf', '.pfb': 'application/octet-stream', '.bcmap': 'application/octet-stream',
+  '.icc': 'application/vnd.iccprofile',
   '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json; charset=utf-8' };
 
 async function serve(res, path, mediaType = mime[extname(path)]) {
@@ -3488,7 +3535,8 @@ export async function handleRequest(req, res, port = configuredPort) {
       if (action === 'supplements' && method === 'POST') return json(res, await supplements(book, await readJson(req)));
     }
     if (method === 'GET' && (pathname === '/' || pathname === '/admin/ai' || pathname === '/feedback' ||
-        /^\/(?:reader\.js|reader\.css|reader-preferences\.css|reader-workspace\.js|page-workspace\.js|reader-search\.js|reader-profile\.js|public-account\.js|guest-guide\.(?:css|js)|guest-reading\.js|chat-history\.js|chat-markdown\.js|vendor\/markdown-it\/markdown-it\.js|guest-model(?:-settings)?\.js|shelf-covers\.js|shelf\.js|shelf\.css|shelf-palette\.css|catalog\.js|catalog\.css|app-settings\.css|feedback\.(?:css|js)|build-refresh\.js|json-view\.js|page-text\.js|footnotes\.js|personal-annotations\.js|import-content\.js|document-formats\.js|formats\/(?:epub|mobi)\.js|manifest\.webmanifest|assets\/icons\/[\w-]+\.(?:png|svg)|ai-admin\.(?:css|js)|vendor\/foliate\/(?:vendor\/)?[\w-]+\.js)$/.test(pathname))) {
+        /^\/(?:reader\.js|reader\.css|reader-preferences\.css|reader-workspace\.js|page-workspace\.js|reader-search\.js|reader-profile\.js|public-account\.js|guest-guide\.(?:css|js)|guest-reading\.js|chat-history\.js|chat-markdown\.js|vendor\/markdown-it\/markdown-it\.js|guest-model(?:-settings)?\.js|shelf-covers\.js|shelf\.js|shelf\.css|shelf-palette\.css|catalog\.js|catalog\.css|app-settings\.css|feedback\.(?:css|js)|build-refresh\.js|json-view\.js|page-text\.js|footnotes\.js|personal-annotations\.js|import-content\.js|document-formats\.js|formats\/(?:epub|mobi|pdf)\.js|manifest\.webmanifest|assets\/icons\/[\w-]+\.(?:png|svg)|ai-admin\.(?:css|js)|vendor\/foliate\/(?:vendor\/)?[\w-]+\.js)$/.test(pathname) ||
+        /^\/vendor\/pdfjs\/(?:pdf(?:\.worker)?\.mjs|(?:cmaps|standard_fonts|wasm|iccs)\/[\w.-]+\.(?:bcmap|ttf|pfb|wasm|js|mjs|icc))$/.test(pathname))) {
       const name = pathname === '/' ? 'index.html' :
         pathname === '/admin/ai' ? 'ai-admin.html' :
           pathname === '/feedback' ? 'feedback.html' : pathname.slice(1);

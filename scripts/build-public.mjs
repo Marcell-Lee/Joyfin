@@ -26,6 +26,7 @@ const guestInsightModel = 'deepseek-v4.1-flash';
 const mimeExtensions = new Set([
   '.avif', '.css', '.epub', '.gif', '.html', '.jpeg', '.jpg', '.js',
   '.json', '.png', '.svg', '.webmanifest', '.webp', '.woff2',
+  '.mjs', '.bcmap', '.ttf', '.pfb', '.wasm', '.icc',
 ]);
 
 function inside(rootPath, target) {

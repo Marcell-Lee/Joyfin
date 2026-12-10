@@ -20,6 +20,7 @@ const jsonType = 'application/json; charset=utf-8';
 const contentSecurityPolicy = [
   "default-src 'none'",
   "script-src 'self'",
+  "worker-src 'self'",
   "style-src 'self' 'unsafe-inline' blob:",
   "manifest-src 'self'",
   "img-src 'self' blob: data:",
@@ -39,6 +40,10 @@ const mime = {
   '.epub': 'application/epub+zip',
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.wasm': 'application/wasm',
+  '.ttf': 'font/ttf',
+  '.icc': 'application/vnd.iccprofile',
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
@@ -178,7 +183,7 @@ export function createHostedServer({
       'Content-Type': mime[extension] || 'application/octet-stream',
       'Content-Length': info.size,
       'X-Content-Type-Options': 'nosniff',
-      'Cache-Control': ['.html', '.js', '.css', '.json', '.webmanifest'].includes(extension)
+      'Cache-Control': ['.html', '.js', '.mjs', '.css', '.json', '.webmanifest'].includes(extension)
         ? 'no-cache'
         : 'public, max-age=3600',
     });

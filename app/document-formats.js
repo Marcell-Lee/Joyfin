@@ -4,7 +4,7 @@ import { epubMediaType, inspectEpubPackage, openEpub } from './formats/epub.js';
 const formats = {
   epub: { mediaType: epubMediaType, extension: '.epub', label: 'EPUB', supported: true },
   mobi: { mediaType: 'application/x-mobipocket-ebook', extension: '.mobi', label: 'MOBI', supported: true },
-  pdf: { mediaType: 'application/pdf', extension: '.pdf', label: 'PDF', supported: false },
+  pdf: { mediaType: 'application/pdf', extension: '.pdf', label: 'PDF', supported: true },
   fb2: { mediaType: 'application/x-fictionbook+xml', extension: '.fb2', label: 'FictionBook 2', supported: false },
   cbz: { mediaType: 'application/vnd.comicbook+zip', extension: '.cbz', label: 'Comic Book ZIP', supported: false },
   unknown: { mediaType: 'application/octet-stream', extension: '', label: '未知文档', supported: false },
@@ -115,6 +115,10 @@ export async function openDocument(file, detectionOrId) {
   if (detection.format === 'mobi') {
     const { openMobi } = await import('./formats/mobi.js');
     return openMobi(file, detection);
+  }
+  if (detection.format === 'pdf') {
+    const { openPdf } = await import('./formats/pdf.js');
+    return openPdf(file, detection);
   }
   if (!detection.supported) {
     throw new Error(`${detection.label} 解析适配器尚未启用。`);

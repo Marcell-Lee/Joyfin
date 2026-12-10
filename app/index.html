@@ -61,7 +61,7 @@
           </button>
         </div>
         <button id="app-settings-button" type="button" aria-label="应用设置" aria-haspopup="dialog" hidden></button>
-        <input id="file" type="file" accept=".epub,.mobi,.azw,.azw3,application/epub+zip,application/x-mobipocket-ebook,application/vnd.amazon.ebook" hidden>
+        <input id="file" type="file" accept=".epub,.mobi,.azw,.azw3,.pdf,application/pdf,application/epub+zip,application/x-mobipocket-ebook,application/vnd.amazon.ebook" hidden>
       </header>
       <div id="app-page-view" class="app-page-view">
         <main id="shelf" class="shelf">
@@ -173,6 +173,15 @@
         </div>
       </header>
       <div id="reader-type" class="reader-panel reader-type" role="group" aria-label="阅读外观" hidden>
+        <div id="pdf-controls" class="pdf-controls" hidden>
+          <label>PDF 版式 <select id="pdf-layout"><option value="original">原版</option><option value="text">文字版</option></select></label>
+          <label id="pdf-zoom-control">缩放 <select id="pdf-zoom"><option value="fit-width">适宽</option><option value="fit-page">整页</option><option value="1">100%</option><option value="1.5">150%</option><option value="2">200%</option></select></label>
+          <form id="pdf-page-form">
+            <label>页码 <input id="pdf-page" type="number" min="1" required inputmode="numeric"></label>
+            <span id="pdf-page-count"></span>
+            <button type="submit">跳转</button>
+          </form>
+        </div>
         <div class="reader-appearance-first">
           <div class="reader-font-size" role="group" aria-label="正文字号">
             <button id="smaller" type="button" aria-label="缩小正文"><span aria-hidden="true">A −</span></button>
@@ -319,6 +328,7 @@
       <button id="next" class="page-turn" type="button" aria-label="下一页" title="下一页">›</button>
       <footer class="reader-footer">
         <span id="progress">0%</span>
+        <span id="pdf-text-status" hidden>本页没有可提取的文字</span>
         <button id="return-from-search" type="button" hidden>回到刚才</button>
         <button id="return-from-evidence" type="button" hidden>返回阅读位置</button>
       </footer>

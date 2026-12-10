@@ -104,23 +104,25 @@ async function sampleSpine(book, limit, fromEnd = false) {
 export async function inspectImport(file, articleMetadata, { privateImport = false } = {}) {
   const detection = await detectDocumentFormat(file);
   if (!detection.supported) throw new Error(`${detection.label} 解析适配器尚未启用。`);
-  if (privateImport && detection.format !== 'epub') throw new Error('访客版目前支持导入 EPUB 文档。');
+  if (privateImport && !['epub', 'pdf'].includes(detection.format)) throw new Error('访客版支持导入 EPUB 和 PDF 文档。');
   let opened;
   try {
     opened = await openDocument(file, { ...detection, guestImportedBook: privateImport });
-  } catch {
+  } catch (error) {
+    if (detection.format === 'pdf') throw error;
     throw new Error(`无法打开这个 ${detection.label} 文档。请检查文件是否完整。`);
   }
   const { book, format } = opened;
   try {
     const languages = [book.metadata.language].flat().filter(Boolean);
-    const title = articleMetadata ? boundedLabel(articleMetadata.title) : boundedLabel(metadataLabel(book.metadata.title, languages));
+    const importedTitle = articleMetadata ? boundedLabel(articleMetadata.title) : boundedLabel(metadataLabel(book.metadata.title, languages));
     const author = articleMetadata ? boundedLabel(articleMetadata.author) : boundedLabel([book.metadata.author].flat()
       .map(author => metadataLabel((typeof author === 'object' && author?.name) || author, languages))
       .filter(Boolean).join('、'));
+    const title = importedTitle || (format.format === 'pdf' ? boundedLabel(file.name?.replace(/\.pdf$/i, '')) : '');
     const metadata = { book, title, author, format: format.format, formatVersion: format.version,
       mediaType: format.mediaType, extension: format.extension, formatLabel: format.label };
-    if (privateImport) return metadata;
+    if (privateImport || format.format === 'pdf') return metadata;
     const missingMetadata = !title || !author;
     const [excerpt, tail] = await Promise.all([
       sampleSpine(book, excerptLength),

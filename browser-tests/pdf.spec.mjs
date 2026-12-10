@@ -1,0 +1,204 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { once } from 'node:events';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildPublic } from '../scripts/build-public.mjs';
+import { createHostedServer } from '../hosted/server.mjs';
+import { expect, test } from '@playwright/test';
+import { readingPdf } from './pdf-fixture.mjs';
+
+const secondPage = 'The river carries fresh sediment.';
+const excerpt = 'fresh sediment';
+const note = '记住河流沉积物';
+const question = '为什么河流会带来沉积物？';
+const reply = '水流会把上游的细小颗粒带到下游。';
+
+async function selectText(page, quote) {
+  await expect.poll(() => page.locator('foliate-view').evaluate((view, text) => {
+    for (const { doc } of view.renderer?.getContents() ?? []) {
+      const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+      for (let node; (node = walker.nextNode());) {
+        const offset = node.data.indexOf(text);
+        if (offset < 0) continue;
+        const range = doc.createRange();
+        range.setStart(node, offset);
+        range.setEnd(node, offset + text.length);
+        const selection = doc.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        return selection.toString();
+      }
+    }
+    return '';
+  }, quote)).toBe(quote);
+}
+
+function pageText(page) {
+  return page.locator('foliate-view').evaluate(view => view.renderer?.getContents()
+    .map(({ doc }) => doc.body.textContent).join(' ') ?? '');
+}
+
+function layoutType(page) {
+  return page.locator('foliate-view').evaluate(view => view.renderer?.localName);
+}
+
+async function goToPage(page, index) {
+  await page.locator('#reader-appearance').click();
+  await page.locator('#pdf-page').fill(String(index));
+  await page.locator('#pdf-page-form button').click();
+}
+
+test('PDF 保留版面、原页位置和批注，文字版可继续向小鱼提问', async ({ page, baseURL, context }, testInfo) => {
+  const title = `PDF reading ${testInfo.project.name}`;
+  const file = { name: 'reading.pdf', mimeType: 'application/pdf', buffer: readingPdf(title) };
+  const modelRequests = [];
+  const unauthorized = [];
+  const clientErrors = [];
+  const origin = new URL(baseURL).origin;
+  await context.route(/^https?:\/\//, route => {
+    if (new URL(route.request().url()).origin === origin) return route.continue();
+    unauthorized.push(route.request().url());
+    return route.abort();
+  });
+  page.on('pageerror', error => clientErrors.push(error.message));
+  await page.route('**/api/books/*/fish-chat', route => {
+    modelRequests.push(route.request().postDataJSON());
+    return route.fulfill({ json: { reply, answerId: 'c'.repeat(64) } });
+  });
+
+  await page.goto('/');
+  await page.locator('#file').setInputFiles(file);
+  await expect(page.locator('#import-title')).toHaveValue(title);
+  await page.locator('#confirm-import').click();
+  await expect(page.locator('foliate-view')).toBeVisible();
+  await expect.poll(() => pageText(page)).toContain('The first page');
+  await expect.poll(() => layoutType(page)).toBe('foliate-fxl');
+
+  await goToPage(page, 2);
+  await expect.poll(() => pageText(page)).toContain(secondPage);
+  await selectText(page, excerpt);
+  await page.getByRole('button', { name: '写批注' }).click();
+  await expect(page.locator('#personal-note-quote')).toHaveText(excerpt);
+  await page.locator('#personal-note-body').fill(note);
+  await page.locator('#save-personal-note').click();
+  await expect(page.locator('#personal-note-body-text')).toHaveText(note);
+  await page.locator('#close-personal-note').click();
+
+  await page.locator('#reader-appearance').click();
+  await expect(page.locator('#pdf-page')).toHaveValue('2');
+  await page.locator('#pdf-layout').selectOption('text');
+  await expect.poll(() => layoutType(page)).toBe('foliate-paginator');
+  await expect.poll(() => pageText(page)).toContain(secondPage);
+
+  const chat = page.getByRole('complementary', { name: '伴读聊天', exact: true });
+  if (await chat.isVisible()) await page.locator('#fish-open').click();
+  await selectText(page, excerpt);
+  await page.getByRole('button', { name: '引用', exact: true }).click();
+  await expect(chat).toBeVisible();
+  await page.locator('#fish-input').fill(question);
+  await page.locator('#fish-send').click();
+  await expect(chat).toContainText(reply);
+  expect(modelRequests).toHaveLength(1);
+  expect(JSON.stringify(modelRequests[0])).toContain(excerpt);
+
+  await page.reload();
+  await expect.poll(() => layoutType(page)).toBe('foliate-paginator');
+  await expect.poll(() => pageText(page)).toContain(secondPage);
+  if (await chat.isVisible()) await page.locator('#fish-open').click();
+  await page.locator('#toc-toggle').click();
+  await page.locator('#notes-tab').click();
+  await expect(page.locator('#book-notes-list').getByRole('button', { name: new RegExp(note) })).toContainText(excerpt);
+  await page.locator('#toc-toggle').click();
+
+  await page.locator('#reader-appearance').click();
+  await page.locator('#pdf-layout').selectOption('original');
+  await expect.poll(() => layoutType(page)).toBe('foliate-fxl');
+  await expect.poll(() => pageText(page)).toContain(secondPage);
+  await goToPage(page, 3);
+  await expect(page.locator('#reader')).toContainText('本页没有可提取的文字');
+  await page.locator('#toc-toggle').click();
+  await page.locator('#notes-tab').click();
+  await page.locator('#book-notes-list').getByRole('button', { name: new RegExp(note) }).click();
+  await expect.poll(() => pageText(page)).toContain(secondPage);
+  await page.screenshot({ path: testInfo.outputPath('pdf-original.png') });
+  expect(modelRequests).toHaveLength(1);
+  expect(unauthorized).toEqual([]);
+  expect(clientErrors).toEqual([]);
+});
+
+test('重复导入 PDF 会打开原有书籍', async ({ page }, testInfo) => {
+  const title = `PDF dedup ${testInfo.project.name}`;
+  const file = { name: 'duplicate.pdf', mimeType: 'application/pdf', buffer: readingPdf(title) };
+  await page.goto('/');
+  await page.locator('#file').setInputFiles(file);
+  await expect(page.locator('#import-title')).toHaveValue(title);
+  await page.locator('#confirm-import').click();
+  await expect.poll(() => pageText(page)).toContain('The first page');
+  const first = new URL(page.url()).hash;
+  await page.getByRole('button', { name: '返回书架', exact: true }).click();
+  await page.locator('#file').setInputFiles(file);
+  await expect(page.locator('#open-existing-import')).toBeVisible();
+  await page.locator('#open-existing-import').click();
+  await expect.poll(() => pageText(page)).toContain('The first page');
+  expect(new URL(page.url()).hash).toBe(first);
+});
+
+test('访客 PDF 保存在浏览器，刷新可续读且不会上传全文', async ({ page }, testInfo) => {
+  const outputDir = await mkdtemp(join(tmpdir(), 'joyfin-pdf-guest-'));
+  try {
+    await buildPublic({ outputDir, allowExternalOutput: true, hostedApi: false, guestReading: false });
+    const buildFile = join(outputDir, 'build.json');
+    const build = JSON.parse(await readFile(buildFile, 'utf8'));
+    await writeFile(buildFile, JSON.stringify({ ...build, guestReading: true }));
+    const server = createHostedServer({ publicDir: outputDir });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const address = 'http://127.0.0.1:' + server.address().port + '/';
+    try {
+      // Use the production visitor fetch adapter with an empty catalog, so the
+      // open-source checkout can verify private imports without a book pack.
+      await page.route('**/public-fetch.js', route => route.fulfill({
+        contentType: 'application/javascript',
+        body: `
+          (() => {
+            const config = { ...window.EASY2READ_PUBLIC_CONFIG, guestReading: true, bookId: 'visitor-demo' };
+            window.EASY2READ_PUBLIC_CONFIG = config;
+            const nativeFetch = window.fetch.bind(window);
+            const adapter = import(new URL('./public-account.js', document.currentScript.src));
+            window.fetch = async (input, init) =>
+              (await adapter).publicGuestFetch(input, init, config, nativeFetch);
+          })();
+        `,
+      }));
+      await page.addInitScript(() => localStorage.setItem('inkfin-guest-guide-v1', JSON.stringify({ step: 0 })));
+      const outbound = [];
+      page.on('request', request => {
+        if (!request.url().startsWith(address) || request.method() !== 'GET' ||
+            request.url().endsWith('/file')) outbound.push(`${request.method()} ${request.url()}`);
+      });
+      const title = `Private PDF ${testInfo.project.name}`;
+      await page.goto(address);
+      await expect(page.locator('#file')).toHaveAttribute('accept', /application\/pdf/);
+      await page.locator('#file').setInputFiles({
+        name: 'private.pdf', mimeType: 'application/pdf', buffer: readingPdf(title),
+      });
+      await expect(page.locator('#import-title')).toHaveValue(title);
+      await page.locator('#confirm-import').click();
+      await expect.poll(() => pageText(page)).toContain('The first page');
+      await goToPage(page, 2);
+      await expect.poll(() => pageText(page)).toContain(secondPage);
+
+      const id = new URL(page.url()).hash.replace(/^#book=/, '');
+      await expect.poll(() => page.evaluate(async bookId =>
+        (await (await fetch('/api/books')).json()).find(book => book.id === bookId)?.progress ?? 0,
+      id)).toBeGreaterThan(0);
+      await page.reload();
+      await expect.poll(() => pageText(page)).toContain(secondPage);
+      expect(outbound).toEqual([]);
+    } finally {
+      await new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+    }
+  } finally {
+    await rm(outputDir, { recursive: true, force: true });
+  }
+});

@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import {
-  detectDocumentFormat, documentFormatForRecord, documentFormatLabel,
+  detectDocumentFormat, documentFormatForRecord, documentFormatLabel, openDocument,
 } from '../app/document-formats.js';
+import { makePdf } from './fixtures/pdf.mjs';
 import { parseEpubPackageMetadata } from '../app/formats/epub.js';
 
 function bytesWithText(length, start, text) {
@@ -73,7 +74,7 @@ test('MOBI and PDF are detected by content instead of their filename', async () 
     new Blob([new TextEncoder().encode('%PDF-1.7\n')]), { name: 'renamed.bin' });
   assert.equal(pdf.format, 'pdf');
   assert.equal(pdf.version, '1.7');
-  assert.equal(pdf.supported, false);
+  assert.equal(pdf.supported, true);
 });
 
 test('unknown content is not misclassified from a misleading extension', async () => {
@@ -88,4 +89,26 @@ test('stored format fields normalize into a user-facing label', () => {
   assert.equal(documentFormatLabel({ format: 'epub', formatVersion: '3.0' }), 'EPUB 3.0');
   assert.equal(documentFormatLabel({ format: 'mobi', formatVersion: 'kf8' }), 'Kindle KF8');
   assert.equal(documentFormatForRecord({ format: 'mobi', mediaType: 'application/x-mobipocket-ebook' }).supported, true);
+});
+
+
+test('PDF layout uses the same physical page IDs and rejects a signature-only file', async () => {
+  const file = new Blob([makePdf(['First page.', 'Second page.'])], { type: 'application/pdf' });
+  const detection = await detectDocumentFormat(file);
+  const { book: original } = await openDocument(file, detection);
+  try {
+    const { book: text } = await openDocument(file, { ...detection, pdfLayout: 'text' });
+    try {
+      assert.equal(original.rendition.layout, 'pre-paginated');
+      assert.equal(text.rendition.layout, 'reflowable');
+      assert.deepEqual(original.pageList, text.pageList);
+      assert.deepEqual(text.resolveHref('pdf-page-2'), { index: 1 });
+      assert.equal(text.resolveHref('pdf-page-3'), null);
+    } finally {
+      text.destroy();
+    }
+  } finally {
+    original.destroy();
+  }
+  await assert.rejects(openDocument(new Blob(['%PDF-1.7']), detection), /无法打开这个 PDF/);
 });

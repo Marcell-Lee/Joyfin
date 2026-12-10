@@ -442,6 +442,7 @@ export class View extends HTMLElement {
     }
     getTOCItem(index, range) {
         return this.#tocProgress?.getProgress(index, range)
+            ?? (this.book.isPDF ? this.#pageProgress?.getProgress(index, range) : undefined)
     }
     resolveCFI(cfi) {
         if (this.book.resolveCFI)

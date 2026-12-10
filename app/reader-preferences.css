@@ -286,3 +286,14 @@
   --reply-paper: var(--panel);
   --reply-edge: var(--line);
 }
+
+.pdf-controls:not([hidden]), .pdf-controls form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pdf-controls { margin-bottom: 12px; }
+.pdf-controls label { display: inline-flex; align-items: center; gap: 4px; }
+.pdf-controls input { inline-size: 5em; }

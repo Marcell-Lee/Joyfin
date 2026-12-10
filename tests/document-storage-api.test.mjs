@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { Readable, Writable } from 'node:stream';
 import { finished } from 'node:stream/promises';
 import test from 'node:test';
+import { makePdf } from './fixtures/pdf.mjs';
 
 process.env.PORT = '12437';
 process.env.EASY2READ_DATA_DIR = await mkdtemp(join(tmpdir(), 'easy2read-document-formats-'));
@@ -139,7 +140,7 @@ test('MOBI import stores the detected format and serves the correct media type',
   assert.deepEqual(file.bytes, mobi);
 });
 
-test('content sniffing rejects spoofed MIME, versions and unsupported PDF', async () => {
+test('content sniffing rejects spoofed MIME, versions and damaged PDF', async () => {
   const spoofed = await request('/api/books', fakeMobi(), {
     type: 'application/epub+zip',
     headers: { 'x-document-format': 'epub', 'x-document-version': '3.0' },
@@ -169,6 +170,43 @@ test('content sniffing rejects spoofed MIME, versions and unsupported PDF', asyn
     type: 'application/pdf',
     headers: { 'x-document-format': 'pdf' },
   });
-  assert.equal(pdf.status, 415);
+  assert.equal(pdf.status, 400);
   assert.match(pdf.json().error, /PDF/);
+});
+
+test('PDF imports directly, saves reading preferences and deduplicates by bytes', async () => {
+  const bytes = makePdf(['First PDF page.', 'Second PDF page.']);
+  const options = {
+    type: 'application/pdf',
+    headers: {
+      'x-document-format': 'pdf', 'x-document-version': '1.7', 'x-document-extension': '.pdf',
+      'x-book-title': 'Book in PDF', 'x-book-type': 'paper', 'x-spoiler-free': 'false',
+    },
+  };
+  const imported = await request('/api/books', bytes, options);
+  assert.equal(imported.status, 201, imported.bytes.toString());
+  const record = imported.json();
+  assert.equal(record.format, 'pdf');
+  assert.equal(record.format_version, '1.7');
+  assert.equal(record.media_type, 'application/pdf');
+  assert.equal(record.storage_ext, 'pdf');
+  assert.equal(record.spoilerFree, false);
+
+  const file = await request(`/api/books/${record.id}/file`);
+  assert.equal(file.status, 200);
+  assert.equal(file.headers['Content-Type'], 'application/pdf');
+  assert.deepEqual(file.bytes, bytes);
+
+  const repeated = await request('/api/books', bytes, options);
+  assert.equal(repeated.json().id, record.id);
+  assert.equal(repeated.json().alreadyImported, true);
+  assert.equal((await request('/api/books')).json().filter(book => book.format === 'pdf').length, 1);
+});
+
+test('PDF module and worker are served as JavaScript', async () => {
+  for (const path of ['/formats/pdf.js', '/vendor/pdfjs/pdf.mjs', '/vendor/pdfjs/pdf.worker.mjs']) {
+    const response = await request(path);
+    assert.equal(response.status, 200, path);
+    assert.match(response.headers['Content-Type'], /javascript/);
+  }
 });

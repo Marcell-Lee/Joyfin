@@ -11,6 +11,7 @@
 *.db-*
 *.log
 *.epub
+*.pdf
 !/app/sample.epub
 node_modules/
 /.catalog-assets/
