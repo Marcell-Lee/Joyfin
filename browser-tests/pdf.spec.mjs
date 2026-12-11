@@ -184,7 +184,10 @@ test('PDF 在缺少配置时显示入口，保存后分析当前页', async ({ p
   await expect(configure).toBeVisible();
   const originalCfi = generation.find(entry => !entry.configured)?.cfi;
   expect(originalCfi).toBeTruthy();
-  await configure.click();
+  const prompt = page.locator('#reader-ai-setup');
+  await expect(prompt).toBeVisible();
+  await prompt.getByRole('button', { name: '打开模型设置' }).click();
+  await expect(prompt).toBeHidden();
   await page.locator('#save-model').click();
   await expect(page.locator('#model-settings-status')).toHaveText('已保存。');
   await expect.poll(() => generation.some(entry => entry.configured && entry.cfi === originalCfi)).toBe(true);

@@ -1565,9 +1565,15 @@ function reportReaderFailure(code, session = active) {
 }
 
 function setStatus(text, retry = false, configure = false, failed = false) {
-  if (configure && active?.book?.isPDF && !publicConfig) {
-    active.pdfAnalysisNeedsModel = true;
-    $('pdf-configure-analysis').hidden = !$('pdf-text-status').hidden;
+  if (configure && active && !publicConfig) {
+    if (active.book.isPDF) {
+      active.pdfAnalysisNeedsModel = true;
+      $('pdf-configure-analysis').hidden = !$('pdf-text-status').hidden;
+    }
+    if (!active.aiSetupPromptShown && !isModelSettingsOpen()) {
+      active.aiSetupPromptShown = true;
+      $('reader-ai-setup').hidden = false;
+    }
     $('reader-live').textContent = text;
     return;
   }
@@ -4783,6 +4789,7 @@ function dispose() {
   const session = active;
   if (!session) return;
   closePersonalMarkMenu();
+  $('reader-ai-setup').hidden = true;
   active = undefined;
   session.loadingVersion = undefined;
   syncFishButtonState();
@@ -5344,6 +5351,7 @@ function keyboard(event) {
       !$('fish-display-menu').hidden || !active ||
       event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   if (event.key === 'Escape') {
+    if (!$('reader-ai-setup').hidden) { $('reader-ai-setup').hidden = true; return; }
     if (personalMarkMenuAnnotation) { closePersonalMarkMenu({ restoreFocus: true }); return; }
     if (personalSelection) { clearPersonalSelection(); return; }
     if (openNoteCfi) { closeNote(true); return; }
@@ -6023,6 +6031,7 @@ $('model-form').onsubmit = async event => {
       signal: AbortSignal.timeout(10_000),
     });
     const settings = await settingsSave;
+    $('reader-ai-setup').hidden = true;
     const pdf = active?.book.isPDF && active.location;
     if (pdf) {
       active.pdfAnalysisNeedsModel = false;
@@ -6235,7 +6244,11 @@ $('reader-custom-toggle').onclick = () => {
   panel.hidden = !panel.hidden;
   $('reader-custom-toggle').setAttribute('aria-expanded', String(!panel.hidden));
 };
-$('pdf-configure-analysis').onclick = () => void openModelSettings();
+$('reader-ai-setup-dismiss').onclick = () => { $('reader-ai-setup').hidden = true; };
+$('reader-ai-setup-open').onclick = $('pdf-configure-analysis').onclick = () => {
+  $('reader-ai-setup').hidden = true;
+  void openModelSettings();
+};
 $('pdf-layout').onchange = async event => {
   const session = active;
   if (!session?.book.isPDF || session.navigateBusy) return;

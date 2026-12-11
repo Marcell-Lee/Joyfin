@@ -261,6 +261,16 @@ body[data-app-scheme="dark"] #me-avatar .whale-mark {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--green);
 }
 #return-from-evidence { grid-column: 1; justify-self: start; }
+#reader-ai-setup {
+  position: absolute; z-index: 10; inset: auto auto calc(var(--reader-bottom) + 12px) 50%;
+  transform: translateX(-50%); box-sizing: border-box; width: min(340px, calc(100% - 24px));
+  padding: 14px; color: var(--ink); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 12px; box-shadow: 0 8px 26px #0003;
+}
+#reader-ai-setup h2 { margin: 0; font-size: 15px; }
+#reader-ai-setup p { margin: 8px 0; line-height: 1.5; font-size: 13px; }
+.reader-ai-setup-actions { display: flex; justify-content: end; flex-wrap: wrap; gap: 8px; }
+.reader-ai-setup-actions button { padding: 6px 10px; }
 .annotation-undo {
   position: absolute; z-index: 10; left: 50%; bottom: calc(var(--reader-bottom) + 12px);
   display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 14px;

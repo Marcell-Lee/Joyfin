@@ -333,6 +333,14 @@
         <button id="return-from-search" type="button" hidden>回到刚才</button>
         <button id="return-from-evidence" type="button" hidden>返回阅读位置</button>
       </footer>
+      <aside id="reader-ai-setup" role="dialog" aria-labelledby="reader-ai-setup-title" hidden>
+        <h2 id="reader-ai-setup-title">配置 AI 解读</h2>
+        <p id="reader-ai-setup-message">当前模型需要 API 密钥。保存设置后就能分析这一页。</p>
+        <div class="reader-ai-setup-actions">
+          <button id="reader-ai-setup-dismiss" type="button">稍后</button>
+          <button id="reader-ai-setup-open" class="primary" type="button">打开模型设置</button>
+        </div>
+      </aside>
       <div id="annotation-undo" class="annotation-undo" role="status" aria-live="polite" hidden>
         <span id="annotation-undo-text">已删除</span>
         <button id="undo-annotation" type="button">撤销</button>
