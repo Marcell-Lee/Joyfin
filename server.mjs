@@ -195,7 +195,7 @@ const frontendFiles = new Map(await Promise.all(
     'vendor/markdown-it/markdown-it.js',
     'document-formats.js', 'formats/epub.js', 'formats/mobi.js', 'formats/pdf.js',
     'vendor/pdfjs/pdf.mjs', 'vendor/pdfjs/pdf.worker.mjs',
-    'vendor/foliate/fixed-layout.js', 'vendor/foliate/mobi.js', 'vendor/foliate/paginator.js', 'vendor/foliate/view.js', 'vendor/foliate/overlayer.js', 'vendor/foliate/vendor/fflate.js',
+    'vendor/foliate/fixed-layout.js', 'vendor/foliate/pdf-scroller.js', 'vendor/foliate/mobi.js', 'vendor/foliate/paginator.js', 'vendor/foliate/view.js', 'vendor/foliate/overlayer.js', 'vendor/foliate/vendor/fflate.js',
     'ai-admin.html', 'ai-admin.js', 'ai-admin.css', 'feedback.html', 'feedback.js', 'feedback.css'].map(async name =>
     [name, await readFile(resolve(app, name))])
 ));

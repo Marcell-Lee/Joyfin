@@ -94,7 +94,7 @@ export class FixedLayout extends HTMLElement {
                 this.dispatchEvent(new CustomEvent('load', { detail: { doc, index } }))
                 const { width, height } = getViewport(doc, this.defaultViewport)
                 resolve({
-                    element, iframe, index,
+                    element, iframe,
                     width: parseFloat(width),
                     height: parseFloat(height),
                     onZoom,
@@ -200,10 +200,6 @@ export class FixedLayout extends HTMLElement {
     }
     open(book) {
         this.privateImport = book.privateImport
-        if (book.isPDF) {
-            this.style.justifyContent = 'safe center'
-            this.style.alignItems = 'safe center'
-        }
         this.book = book
         const { rendition } = book
         this.spread = rendition?.spread
@@ -250,17 +246,13 @@ export class FixedLayout extends HTMLElement {
     }
     get index() {
         const spread = this.#spreads[this.#index]
-        if (!spread) return -1
         const section = spread?.center ?? (this.#side === 'left'
             ? spread.left ?? spread.right : spread.right ?? spread.left)
         return this.book.sections.indexOf(section)
     }
     #reportLocation(reason) {
-        const doc = this.book.isPDF && this.#center?.iframe.contentDocument
-        const range = doc ? doc.createRange() : null
-        if (range) range.selectNodeContents(doc.querySelector('[data-pdf-text]') ?? doc.body)
         this.dispatchEvent(new CustomEvent('relocate', { detail:
-            { reason, range, index: this.index, fraction: 0, size: 1 } }))
+            { reason, range: null, index: this.index, fraction: 0, size: 1 } }))
     }
     getSpreadOf(section) {
         const spreads = this.#spreads
@@ -277,26 +269,12 @@ export class FixedLayout extends HTMLElement {
             this.#render(side)
             return
         }
-        const previous = this.index
+        this.#index = index
         const spread = this.#spreads[index]
         if (spread.center) {
             const index = this.book.sections.indexOf(spread.center)
             const src = await spread.center?.load?.()
             await this.#showSpread({ center: { index, src } })
-            if (this.book.isPDF) {
-                const frame = this.#center
-                const doc = frame.iframe.contentDocument
-                this.dispatchEvent(new CustomEvent('create-overlayer', {
-                    detail: { doc, index, attach: overlayer => {
-                        frame.overlayer = overlayer
-                        doc.body.append(overlayer.element)
-                        overlayer.redraw()
-                    } },
-                }))
-                if (previous !== index) this.book.sections[previous]?.unload?.()
-                this.scrollTop = 0
-                this.scrollLeft = 0
-            }
         } else {
             const indexL = this.book.sections.indexOf(spread.left)
             const indexR = this.book.sections.indexOf(spread.right)
@@ -306,7 +284,6 @@ export class FixedLayout extends HTMLElement {
             const right = { index: indexR, src: srcR }
             await this.#showSpread({ left, right, side })
         }
-        this.#index = index
         this.#reportLocation(reason)
     }
     async select(target) {
@@ -320,17 +297,6 @@ export class FixedLayout extends HTMLElement {
         if (!section) return
         const { index, side } = this.getSpreadOf(section)
         await this.goToSpread(index, side)
-        if (this.book.isPDF && typeof resolved.anchor === 'function') {
-            const frame = this.#center?.iframe
-            const doc = frame?.contentDocument
-            const rect = doc && resolved.anchor(doc)?.getBoundingClientRect?.()
-            if (rect && rect.height) {
-                const box = frame.getBoundingClientRect()
-                const bound = this.getBoundingClientRect()
-                this.scrollTop += box.top + rect.top * box.height / frame.clientHeight - bound.top - 20
-                this.scrollLeft += box.left + rect.left * box.width / frame.clientWidth - bound.left - 20
-            }
-        }
     }
     async next() {
         const s = this.rtl ? this.#goLeft() : this.#goRight()
@@ -341,10 +307,6 @@ export class FixedLayout extends HTMLElement {
         if (!s) return this.goToSpread(this.#index - 1, this.rtl ? 'left' : 'right', 'page')
     }
     getContents() {
-        if (this.book?.isPDF) {
-            const frame = this.#center
-            return frame ? [{ doc: frame.iframe.contentDocument, index: frame.index, overlayer: frame.overlayer }] : []
-        }
         return Array.from(this.#root.querySelectorAll('iframe'), frame => ({
             doc: frame.contentDocument,
             // TODO: index, overlayer

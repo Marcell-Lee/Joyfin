@@ -251,7 +251,10 @@ export class View extends HTMLElement {
         }
 
         this.isFixedLayout = this.book.rendition?.layout === 'pre-paginated'
-        if (this.isFixedLayout) {
+        if (book.isPDF) {
+            await import('./pdf-scroller.js')
+            this.renderer = document.createElement('foliate-pdf-scroller')
+        } else if (this.isFixedLayout) {
             await import('./fixed-layout.js')
             this.renderer = document.createElement('foliate-fxl')
         } else {

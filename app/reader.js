@@ -1565,6 +1565,12 @@ function reportReaderFailure(code, session = active) {
 }
 
 function setStatus(text, retry = false, configure = false, failed = false) {
+  if (configure && active?.book?.isPDF && !publicConfig) {
+    active.pdfAnalysisNeedsModel = true;
+    $('pdf-configure-analysis').hidden = !$('pdf-text-status').hidden;
+    $('reader-live').textContent = text;
+    return;
+  }
   if (retry || configure || failed) {
     $('reader-live').textContent = '';
     reportReaderFailure(configure ? 'companion_unconfigured' : 'reading_failure');
@@ -3577,6 +3583,10 @@ function readingColumns(width, fontSize, chatOpen = false, preference = 'auto') 
 function applyLayout(session, updateStyles = false) {
   const { view } = session;
   if (!view.renderer || view.isFixedLayout) return;
+  if (session.book?.isPDF) {
+    if (updateStyles) applyStyles(view);
+    return;
+  }
   const columns = readingColumns(stage.clientWidth, font,
     readerPage.hasAttribute('data-fish-chat'), columnPreference);
   const columnsChanged = session.columns !== columns;
@@ -3801,7 +3811,10 @@ function relocate(session, detail, generate = true, delay = 180) {
   void saveLocation(session);
   const pdfText = session.book?.isPDF && currentDoc?.querySelector('[data-pdf-text]');
   const imageOnly = Boolean(pdfText && !pdfText.textContent.trim());
-  if (session.book?.isPDF) $('pdf-text-status').hidden = !imageOnly;
+  if (session.book?.isPDF) {
+    $('pdf-text-status').hidden = !imageOnly;
+    $('pdf-configure-analysis').hidden = imageOnly || !session.pdfAnalysisNeedsModel;
+  }
   setStatus(imageOnly ? '本页没有可提取的文字' : '');
   session.timer = setTimeout(() => {
     if (active !== session || version !== session.version) return;
@@ -4538,7 +4551,7 @@ async function analyzeSentencePage(session, version, targets, chapter, generate,
       const missing = writableSentenceMisses(result, byId);
       const generationStarted = performance.now();
       const generation = missing.length && requestSentencePage(session, missing, chapter, true);
-      scheduleSentencePrefetch(session, isCurrent);
+      if (!session.book?.isPDF) scheduleSentencePrefetch(session, isCurrent);
       if (generation) {
         result = await applyResult(generation, generationStarted);
         if (!result) return;
@@ -4547,6 +4560,7 @@ async function analyzeSentencePage(session, version, targets, chapter, generate,
         result = { ...result, state: 'ready' };
       }
     }
+    if (session.book?.isPDF && generate && result.state === 'ready') scheduleSentencePrefetch(session, isCurrent);
     if (result.state === 'unconfigured') setStatus('尚未配置模型', false, true);
     else if (result.state === 'failed') {
       reportReaderFailure('companion_failure', session);
@@ -5106,6 +5120,7 @@ async function openBook(record, parsed, {
     $('return-from-evidence').hidden = true;
     $('progress').textContent = '0%';
     $('pdf-text-status').hidden = true;
+    $('pdf-configure-analysis').hidden = true;
     setStatus('正在打开…');
     const view = document.createElement('foliate-view');
     view.tabIndex = 0;
@@ -5508,7 +5523,7 @@ function syncReaderPreferences() {
   const fixed = Boolean(active?.view.isFixedLayout);
   const family = selectedReaderFont();
   $('reader-columns').value = columnPreference;
-  $('reader-columns').disabled = fixed;
+  $('reader-columns').disabled = fixed || Boolean(active?.book?.isPDF);
   $('smaller').disabled = fixed || font === 15;
   $('larger').disabled = fixed || font === 32;
   $('reader-font-value').value = String(font);
@@ -6008,13 +6023,18 @@ $('model-form').onsubmit = async event => {
       signal: AbortSignal.timeout(10_000),
     });
     const settings = await settingsSave;
+    const pdf = active?.book.isPDF && active.location;
+    if (pdf) {
+      active.pdfAnalysisNeedsModel = false;
+      relocate(active, active.location, true, 0);
+    }
     if (version !== settingsVersion || !isModelSettingsOpen()) {
       renderMeModelSummary(settings);
       return;
     }
     renderModelSettings(settings);
     status.textContent = '已保存。';
-    if (active?.id !== 'sample' && active?.location) relocate(active, active.location, false);
+    if (!pdf && active?.location && active.id !== 'sample') relocate(active, active.location, false);
   } catch (error) {
     if (version === settingsVersion && isModelSettingsOpen()) status.textContent = settingsError(error);
   } finally {
@@ -6215,6 +6235,7 @@ $('reader-custom-toggle').onclick = () => {
   panel.hidden = !panel.hidden;
   $('reader-custom-toggle').setAttribute('aria-expanded', String(!panel.hidden));
 };
+$('pdf-configure-analysis').onclick = () => void openModelSettings();
 $('pdf-layout').onchange = async event => {
   const session = active;
   if (!session?.book.isPDF || session.navigateBusy) return;
