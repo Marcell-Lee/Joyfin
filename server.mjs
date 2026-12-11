@@ -193,7 +193,7 @@ const frontendFiles = new Map(await Promise.all(
     'assets/icons/whale-reader-outline.png', 'assets/icons/whale-reader-smile.png',
     'personal-annotations.js', 'import-content.js', 'chat-history.js', 'chat-markdown.js',
     'vendor/markdown-it/markdown-it.js',
-    'document-formats.js', 'formats/epub.js', 'formats/mobi.js', 'formats/pdf.js',
+    'document-formats.js', 'formats/epub.js', 'formats/mobi.js', 'formats/pdf.js', 'formats/docx.js',
     'vendor/pdfjs/pdf.mjs', 'vendor/pdfjs/pdf.worker.mjs',
     'vendor/foliate/fixed-layout.js', 'vendor/foliate/pdf-scroller.js', 'vendor/foliate/mobi.js', 'vendor/foliate/paginator.js', 'vendor/foliate/view.js', 'vendor/foliate/overlayer.js', 'vendor/foliate/vendor/fflate.js',
     'ai-admin.html', 'ai-admin.js', 'ai-admin.css', 'feedback.html', 'feedback.js', 'feedback.css'].map(async name =>
@@ -1088,20 +1088,22 @@ async function importBook(req) {
   const id = createHash('sha256').update(bytes).digest('hex');
   return withShelfMutation(async () => {
     rejectStaleShelfWrite(id, requestSequence);
-    const existing = getBook.get(id);
     const reviewed = headers['x-import-draft'] !== undefined;
     const pdfImport = document.format === 'pdf';
+    const type = headers['x-book-type'];
+    const spoilerFree = headers['x-spoiler-free'];
+    const directMetadata = !reviewed && (pdfImport || document.format === 'epub') &&
+      (type !== undefined || spoilerFree !== undefined);
+    const existing = getBook.get(id);
     if (existing) return { ...publicBook(existing), spoilerFree: bookSettings(id).spoilerFree,
-      ...((reviewed || pdfImport) && { alreadyImported: true }) };
+      ...((reviewed || pdfImport || directMetadata) && { alreadyImported: true }) };
 
     const title = importHeader(headers['x-book-title']);
     const author = importHeader(headers['x-book-author']);
     const confirmed = confirmedImport(headers, title, id);
-    const type = headers['x-book-type'];
-    const spoilerFree = headers['x-spoiler-free'];
-    if (pdfImport && ((type !== undefined && !importTypes.has(type)) ||
+    if (directMetadata && ((type !== undefined && !importTypes.has(type)) ||
         (spoilerFree !== undefined && !['true', 'false'].includes(spoilerFree)))) {
-      fail(400, 'PDF 的内容类型或防剧透设置无效。');
+      fail(400, '文档的内容类型或防剧透设置无效。');
     }
     const path = resolve(files, `${id}.${document.storageExt}`);
     await writeFile(path, bytes);
@@ -1117,7 +1119,7 @@ async function importBook(req) {
         putBookSettings.run(id, 0, 0, Number(spoilerFree));
         putBackground.run(draft.background, id, draft.trace.id);
         imported = true;
-      } else if (changes && pdfImport && (type !== undefined || spoilerFree !== undefined)) {
+      } else if (changes && directMetadata) {
         const bookType = type ?? 'unknown';
         const recommended = spoilerDefaultFor(bookType);
         putBookImportDetails.run(id, bookType, '内容类型由导入时的人工确认确定。', Number(recommended));
@@ -3535,7 +3537,7 @@ export async function handleRequest(req, res, port = configuredPort) {
       if (action === 'supplements' && method === 'POST') return json(res, await supplements(book, await readJson(req)));
     }
     if (method === 'GET' && (pathname === '/' || pathname === '/admin/ai' || pathname === '/feedback' ||
-        /^\/(?:reader\.js|reader\.css|reader-preferences\.css|reader-workspace\.js|page-workspace\.js|reader-search\.js|reader-profile\.js|public-account\.js|guest-guide\.(?:css|js)|guest-reading\.js|chat-history\.js|chat-markdown\.js|vendor\/markdown-it\/markdown-it\.js|guest-model(?:-settings)?\.js|shelf-covers\.js|shelf\.js|shelf\.css|shelf-palette\.css|catalog\.js|catalog\.css|app-settings\.css|feedback\.(?:css|js)|build-refresh\.js|json-view\.js|page-text\.js|footnotes\.js|personal-annotations\.js|import-content\.js|document-formats\.js|formats\/(?:epub|mobi|pdf)\.js|manifest\.webmanifest|assets\/icons\/[\w-]+\.(?:png|svg)|ai-admin\.(?:css|js)|vendor\/foliate\/(?:vendor\/)?[\w-]+\.js)$/.test(pathname) ||
+        /^\/(?:reader\.js|reader\.css|reader-preferences\.css|reader-workspace\.js|page-workspace\.js|reader-search\.js|reader-profile\.js|public-account\.js|guest-guide\.(?:css|js)|guest-reading\.js|chat-history\.js|chat-markdown\.js|vendor\/markdown-it\/markdown-it\.js|guest-model(?:-settings)?\.js|shelf-covers\.js|shelf\.js|shelf\.css|shelf-palette\.css|catalog\.js|catalog\.css|app-settings\.css|feedback\.(?:css|js)|build-refresh\.js|json-view\.js|page-text\.js|footnotes\.js|personal-annotations\.js|import-content\.js|document-formats\.js|formats\/(?:epub|mobi|pdf|docx)\.js|manifest\.webmanifest|assets\/icons\/[\w-]+\.(?:png|svg)|ai-admin\.(?:css|js)|vendor\/foliate\/(?:vendor\/)?[\w-]+\.js)$/.test(pathname) ||
         /^\/vendor\/pdfjs\/(?:pdf(?:\.worker)?\.mjs|(?:cmaps|standard_fonts|wasm|iccs)\/[\w.-]+\.(?:bcmap|ttf|pfb|wasm|js|mjs|icc))$/.test(pathname))) {
       const name = pathname === '/' ? 'index.html' :
         pathname === '/admin/ai' ? 'ai-admin.html' :

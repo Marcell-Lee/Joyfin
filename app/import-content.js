@@ -101,7 +101,7 @@ async function sampleSpine(book, limit, fromEnd = false) {
   return edge(sample, limit, fromEnd);
 }
 
-export async function inspectImport(file, articleMetadata, { privateImport = false } = {}) {
+export async function inspectImport(file, articleMetadata, { privateImport = false, sample = true } = {}) {
   const detection = await detectDocumentFormat(file);
   if (!detection.supported) throw new Error(`${detection.label} 解析适配器尚未启用。`);
   if (privateImport && !['epub', 'pdf'].includes(detection.format)) throw new Error('访客版支持导入 EPUB 和 PDF 文档。');
@@ -122,7 +122,7 @@ export async function inspectImport(file, articleMetadata, { privateImport = fal
     const title = importedTitle || (format.format === 'pdf' ? boundedLabel(file.name?.replace(/\.pdf$/i, '')) : '');
     const metadata = { book, title, author, format: format.format, formatVersion: format.version,
       mediaType: format.mediaType, extension: format.extension, formatLabel: format.label };
-    if (privateImport || format.format === 'pdf') return metadata;
+    if (privateImport || !sample || format.format === 'pdf') return metadata;
     const missingMetadata = !title || !author;
     const [excerpt, tail] = await Promise.all([
       sampleSpine(book, excerptLength),
@@ -151,7 +151,7 @@ function crc32(bytes) {
 }
 
 // Store plain UTF-8 EPUB entries. The first mimetype entry is uncompressed, as EPUB requires.
-function storedZip(entries) {
+export function packStoredEntries(entries, type = epubType) {
   const parts = [];
   const directory = [];
   let offset = 0;
@@ -186,7 +186,7 @@ function storedZip(entries) {
   end.setUint16(10, entries.length, true);
   end.setUint32(12, directorySize, true);
   end.setUint32(16, offset, true);
-  return new Blob([...parts, ...directory, end.buffer], { type: epubType });
+  return new Blob([...parts, ...directory, end.buffer], { type });
 }
 
 function xml(text) {
@@ -194,16 +194,76 @@ function xml(text) {
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+const maxConvertedDocument = 8 * 1024 * 1024;
+export const additionalDocumentTypes = '.txt,.md,.markdown,.docx';
+
+function textParagraphs(content) {
+  return content.split(/\r\n|\n|\r/).map(line => line.trim()).filter(Boolean)
+    .map(line => `<p>${xml(line)}</p>`).join('\n');
+}
+
+function decodeDocument(bytes) {
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le', { fatal: true }).decode(bytes);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be', { fatal: true }).decode(bytes);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+  catch { return new TextDecoder('gb18030', { fatal: true }).decode(bytes); }
+}
+
+async function markdownDocument(source) {
+  const { default: MarkdownIt } = await import('./vendor/markdown-it/markdown-it.js');
+  const md = new MarkdownIt({ html: false, xhtmlOut: true });
+  // Keep external resources out of the document package.
+  md.renderer.rules.image = (tokens, index) => xml(tokens[index].content);
+  md.renderer.rules.link_open = () => '';
+  md.renderer.rules.link_close = () => '';
+  return md.render(source);
+}
+
+export async function convertDocumentForImport(file) {
+  const match = /\.(txt|md|markdown|docx)$/i.exec(file.name ?? '');
+  if (!match) return null;
+  const format = match[1].toLowerCase();
+  const filenameTitle = boundedLabel(file.name.slice(0, -match[0].length));
+  let content;
+  let metadata;
+  let markup;
+  if (format === 'docx') {
+    const { readDocx } = await import('./formats/docx.js');
+    const parsed = await readDocx(file);
+    metadata = { title: boundedLabel(parsed.title) || filenameTitle || '未命名文档', author: boundedLabel(parsed.author) };
+    markup = parsed.markup;
+    content = sampleText(markup);
+  } else {
+    if (file.size > maxConvertedDocument) throw new Error('TXT 和 Markdown 文档请控制在 8 MiB 以内。');
+    try { content = decodeDocument(new Uint8Array(await file.arrayBuffer())).trim(); }
+    catch { throw new Error('无法读取文档文字，请将文件保存为 UTF-8 后重试。'); }
+    if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/u.test(content)) {
+      throw new Error('文件包含非文本数据，请选择文本文件。');
+    }
+    metadata = { title: filenameTitle || '未命名文档', author: '' };
+    content = content.replace(/[\uFFFE\uFFFF]/gu, '').trim();
+    markup = format === 'txt' ? textParagraphs(content) : await markdownDocument(content);
+    if (format !== 'txt') content = sampleText(markup);
+  }
+  if (!content || !markup.trim()) throw new Error('这个文档里没有可阅读的文字。');
+  if (encoder.encode(markup).byteLength > maxConvertedDocument) {
+    throw new Error('转换后的文档正文超过 8 MiB，请拆分原文件。');
+  }
+  return { file: await buildArticleEpub({ ...metadata, content, body: markup, identity: format }), metadata };
+}
+
 export async function createArticleEpub({ title = '', author = '', text }) {
+  const content = text.trim();
+  if (!content) throw new Error('请粘贴文章正文。');
+  return buildArticleEpub({ title, author, content, body: textParagraphs(content) });
+}
+
+async function buildArticleEpub({ title, author, content, body, identity }) {
   const heading = boundedLabel(title);
   const byline = boundedLabel(author);
-  const content = text.trim();
-  if (!content) throw new Error('请填写文章正文。');
-  const body = content.split(/\r\n|\n|\r/).map(line => line.trim()).filter(Boolean)
-    .map(line => `<p>${xml(line)}</p>`).join('\n');
   const language = /\p{Script=Han}/u.test(heading + content.slice(0, 300)) ? 'zh' : 'und';
   const titleXml = xml(heading || '未确认标题');
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(JSON.stringify([heading, byline, content]))));
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', encoder.encode(JSON.stringify(identity ? [heading, byline, identity, body] : [heading, byline, content]))));
   digest[6] = (digest[6] & 0x0f) | 0x80;
   digest[8] = (digest[8] & 0x3f) | 0x80;
   const uuid = formatUuid(digest);
@@ -229,7 +289,7 @@ export async function createArticleEpub({ title = '', author = '', text }) {
 <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops" lang="${language}" xml:lang="${language}">
   <head><title>${titleXml}</title></head><body>${value}</body>
 </html>`;
-  return storedZip([
+  return packStoredEntries([
     ['mimetype', epubType],
     ['META-INF/container.xml', container],
     ['package.opf', opf],

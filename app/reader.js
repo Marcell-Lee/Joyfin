@@ -19,7 +19,7 @@ import { initReaderSearch } from './reader-search.js';
 import { initReaderWorkspace } from './reader-workspace.js';
 import './vendor/foliate/view.js';
 import { openDocument } from './document-formats.js';
-import { createArticleEpub, inspectImport } from './import-content.js';
+import { additionalDocumentTypes, convertDocumentForImport, createArticleEpub, inspectImport } from './import-content.js';
 import { saveGuestImportedBook } from './guest-reading.js';
 import {
   forwardReadingWindow,
@@ -514,9 +514,10 @@ if (guestGuide) {
     $('guest-login').setAttribute('aria-expanded', String(!detail.hidden));
   };
 }
+$('file').accept += ',' + additionalDocumentTypes;
 if (publicConfig) {
   if (publicConfig.guestReading) {
-    $('file').accept = '.epub,.pdf,application/epub+zip,application/pdf';
+    $('file').accept = '.epub,.pdf,application/epub+zip,application/pdf,' + additionalDocumentTypes;
     $('analyze-article').textContent = '继续';
   } else {
     for (const id of ['import', 'import-article', 'shelf-import-control']) $(id).hidden = true;
@@ -1820,7 +1821,7 @@ function renderImport(session) {
   if (!isReviewingImport(session)) return;
   $('import-review-status').textContent = session.status;
   $('import-review-form').hidden = !session.draft || Boolean(session.existing);
-  $('import-background').hidden = Boolean(guestGuide || session.source?.format === 'pdf');
+  $('import-background').hidden = Boolean(guestGuide || session.directImport);
   for (const id of ['import-title', 'import-author', 'import-type', 'import-spoiler', 'confirm-import']) {
     $(id).disabled = session.busy || !session.draft;
   }
@@ -1931,10 +1932,14 @@ async function beginImport(file, articleMetadata) {
   importReview.showModal();
   renderImport(session);
   try {
-    const { book, ...source } = await inspectImport(file, articleMetadata, { privateImport: Boolean(guestGuide) });
+    const converted = file instanceof File && await convertDocumentForImport(file);
+    if (!isReviewingImport(session)) return;
+    if (converted) session.file = converted.file;
+    const { book, ...source } = await inspectImport(session.file, converted?.metadata ?? articleMetadata,
+      { privateImport: Boolean(guestGuide), sample: !converted });
     if (!isReviewingImport(session)) { book.destroy(); return; }
     session.book = book;
-    let hash = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+    let hash = await crypto.subtle.digest('SHA-256', await session.file.arrayBuffer());
     if (guestGuide) {
       const privateId = new TextEncoder().encode('joyfin-guest-import:' +
         Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join(''));
@@ -1943,8 +1948,9 @@ async function beginImport(file, articleMetadata) {
     if (!isReviewingImport(session)) return;
     const bookId = Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
     session.source = { ...source, bookId };
+    session.directImport = Boolean(converted || source.format === 'pdf');
     session.busy = false;
-    if (guestGuide || source.format === 'pdf') {
+    if (guestGuide || session.directImport) {
       const books = await api('/api/books');
       if (!isReviewingImport(session)) return;
       const existing = books.find(book => book.id === bookId);
@@ -1955,7 +1961,7 @@ async function beginImport(file, articleMetadata) {
         if (!source.title) $('import-title-source').textContent = '请确认或填写标题。';
         $('import-author-source').textContent = source.author ? '来自文件信息。' : '作者可留空。';
         $('import-reason').textContent = '';
-        session.status = guestGuide ? '文档和阅读记录保存在当前浏览器。' : '请确认 PDF 的书籍信息。';
+        session.status = guestGuide ? '文档和阅读记录保存在当前浏览器。' : '请确认文档的书籍信息。';
       }
       return;
     }
@@ -1983,7 +1989,7 @@ async function confirmImport() {
   const savedDraft = session.draft;
   let analyzing = false;
   try {
-    if (!guestGuide && session.source.format !== 'pdf' && (session.retryAnalysis || values.title !== savedDraft.title || values.author !== savedDraft.author)) {
+    if (!guestGuide && !session.directImport && (session.retryAnalysis || values.title !== savedDraft.title || values.author !== savedDraft.author)) {
       analyzing = true;
       session.status = '正在根据确认的信息更新背景…';
       renderImport(session);
@@ -2017,7 +2023,7 @@ async function confirmImport() {
     else await openImportedRecord(session, record);
   } catch (error) {
     if (!isReviewingImport(session)) return;
-    session.retryAnalysis = !guestGuide && session.source.format !== 'pdf' && (analyzing || error.status === 409);
+    session.retryAnalysis = !guestGuide && !session.directImport && (analyzing || error.status === 409);
     session.status = guestGuide ? (error.message || '无法保存到当前浏览器，请重试。') : bookSettingsError(error);
   } finally {
     session.busy = false;
