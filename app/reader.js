@@ -4519,7 +4519,7 @@ async function understandSelection(selection = personalSelection) {
 async function analyzeSentencePage(session, version, targets, chapter, generate, refreshScope = null) {
   const isCurrent = () => active === session && session.version === version;
   const wholePage = refreshScope === 'page';
-  setStatus(wholePage ? '正在重新生成本页会意…' : '正在生成本页会意…');
+  if (generate || wholePage) setStatus(wholePage ? '正在重新生成本页会意…' : '正在生成本页会意…');
   const byId = new Map(targets.map(target => [target.id, target]));
   let applied = 0;
   async function applyResult(request, started) {
@@ -4577,7 +4577,7 @@ async function analyzeSentencePage(session, version, targets, chapter, generate,
     else if (result.state === 'failed') {
       reportReaderFailure('companion_failure', session);
     } else if (result.state === 'idle') {
-      setStatus('本页有句子正在等待分析');
+      setStatus(generate ? '本页有句子正在等待分析' : applied ? '' : '本页尚无可用的解读');
     } else if (wholePage) {
       setStatus(applied ? supplementCopy.auto.updated : supplementCopy.auto.empty);
     } else {
@@ -5071,7 +5071,7 @@ async function openBook(record, parsed, {
   source = null,
   catalogState = null,
   historyMode = 'push',
-  generateOnOpen = true,
+  generateOnOpen = !record.location && !record.progress,
 } = {}) {
   const token = ++opening;
   shelfBookActions?.close();
@@ -5141,7 +5141,7 @@ async function openBook(record, parsed, {
     const session = { id: record.id, record, view, book, pdfLayout, pdfZoom, items: new Map(), paragraphNotes: new Map(), indices: new WeakMap(),
       personalItems: new Map(), personalRendering: Promise.resolve(), hiddenSupplements: new Set(),
       manualSections: new Map(), manualPending: false,
-      version: 0, navigateBusy: true, generateOnMove: generateOnOpen, spoilerFree: record.spoilerFree !== false,
+      version: 0, initializing: true, navigateBusy: true, generateOnMove: false, spoilerFree: record.spoilerFree !== false,
       catalogPreview: Boolean(record.catalogPreview), addingToShelf: false, fishHistoryOpening: !publicAccount };
     active = session;
     if (guestGuide && record.id === publicConfig.bookId) {
@@ -5270,6 +5270,7 @@ async function openBook(record, parsed, {
     view.renderer.addEventListener('relocate', ({ detail }) => {
       const location = view.lastLocation;
       guestGuide?.refresh();
+      if (session.initializing) return;
       if (detail.reason === 'layout') positionPersonalSelection();
       // Focusing a book link can emit an anchor relocation without changing the page.
       if (detail.reason === 'anchor' && location?.cfi === session.location?.cfi && session.location) return;
@@ -5300,6 +5301,7 @@ async function openBook(record, parsed, {
     }
     if (session !== active) return;
     if (!view.lastLocation) throw new Error('无法打开书籍正文。');
+    session.initializing = false;
     session.navigateBusy = false;
     session.generateOnMove = false;
     relocate(session, view.lastLocation, !session.catalogPreview && generateOnOpen, 0);

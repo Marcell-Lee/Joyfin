@@ -332,3 +332,41 @@ test('打开句旁解读时 PDF 原版文字仍可见', async ({ page }, testInf
   await expect(page.locator('#explanation')).toHaveText('这是一条例句解读。');
   expect(await ink()).toBeGreaterThan(before * 0.5);
 });
+
+test('重新打开 PDF 时只读缓存，缺失的句子也不会自动送出', async ({ page }, testInfo) => {
+  const title = 'PDF reopen ' + testInfo.project.name;
+  let reopened = false;
+  let reads = 0;
+  let generations = 0;
+  const initialPages = new Set();
+  await page.route('**/api/books/*/sentence-supplements', async route => {
+    const payload = route.request().postDataJSON();
+    const restoredRequest = reopened;
+    if (restoredRequest) {
+      if (payload.generate) generations++;
+      else reads++;
+    }
+    const state = restoredRequest && !payload.generate ? 'idle' : 'ready';
+    await route.fulfill({ json: { state, sentences: payload.targets.map(({ id }) => ({
+      id, state, covered: state === 'ready', items: [],
+    })) } });
+    if (!restoredRequest) initialPages.add(payload.chapter);
+  });
+  await page.goto('/');
+  await page.locator('#file').setInputFiles({
+    name: 'reopen.pdf', mimeType: 'application/pdf', buffer: readingPdf(title),
+  });
+  await expect(page.locator('#import-title')).toHaveValue(title);
+  const savedPosition = page.waitForResponse(response =>
+    response.url().endsWith('/location') && response.request().method() === 'PUT' && response.ok());
+  await page.locator('#confirm-import').click();
+  await expect.poll(() => pageText(page)).toContain('The first page');
+  await savedPosition;
+  await expect.poll(() => initialPages.has('第 2 页')).toBe(true);
+  reopened = true;
+  await page.reload();
+  await expect.poll(() => pageText(page)).toContain('The first page');
+  await expect.poll(() => reads).toBeGreaterThan(0);
+  await expect(page.locator('#reader-live')).toContainText('本页尚无可用的解读');
+  expect(generations).toBe(0);
+});

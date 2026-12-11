@@ -401,3 +401,22 @@ test('a failed spoiler explanation keeps other successful sentence results', asy
   assert.equal(retried.body.sentences[1].items.length, 1);
   assert.equal(inputs.length, 5, 'retry reuses the first sentence and only analyzes the failed sentence');
 });
+
+test('automatic sentence coverage survives a changed reading preference', async t => {
+  const { analyze, replies, inputs } = await setup(t);
+  const sentence = target(1100, 'Alpha beta gamma remains readable.');
+  replies.push({ candidates: [candidate(0, 'beta gamma')], insufficient: false },
+    { decisions: [decision(0)] });
+  const initial = await analyze([sentence]);
+  assert.equal(initial.body.sentences[0].items.length, 1);
+  const update = await request('/api/reader-profile', {
+    surveyStatus: 'completed', languageDepth: 'plain', companionPreference: 'Keep explanations brief.',
+  }, { method: 'PUT' });
+  assert.equal(update.status, 200);
+  t.after(() => request('/api/reader-profile', undefined, { method: 'DELETE' }));
+  const cached = await analyze([sentence], { generate: false });
+  assert.equal(cached.body.sentences[0].analysisId, initial.body.sentences[0].analysisId);
+  const openedAgain = await analyze([sentence]);
+  assert.equal(openedAgain.body.sentences[0].analysisId, initial.body.sentences[0].analysisId);
+  assert.equal(inputs.length, 2);
+});

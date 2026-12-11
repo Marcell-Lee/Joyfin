@@ -264,6 +264,7 @@ db.exec(`
     context_json TEXT NOT NULL, state TEXT NOT NULL, items_json TEXT NOT NULL, created_at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS paragraph_analyses_cache ON paragraph_analyses(cache_key);
+  CREATE INDEX IF NOT EXISTS paragraph_analyses_source ON paragraph_analyses(paragraph_id, text_hash);
   CREATE TABLE IF NOT EXISTS note_feedback (
     id TEXT PRIMARY KEY,
     book_id TEXT NOT NULL REFERENCES books(id),
@@ -439,6 +440,12 @@ const importDrafts = new Map();
 const getParagraphAnalysis = db.prepare(
   'SELECT id, state, items_json FROM paragraph_analyses WHERE cache_key = ? ORDER BY rowid DESC LIMIT 1'
 );
+const getPriorProfileAnalysis = db.prepare(`
+  SELECT id, state, items_json FROM paragraph_analyses
+  WHERE paragraph_id = ? AND text_hash = ? AND state = 'ready'
+    AND json_remove(context_json, '$.readerProfile') = ?
+  ORDER BY rowid DESC LIMIT 1
+`);
 const putParagraph = db.prepare(
   'INSERT OR IGNORE INTO reading_paragraphs (id, book_id, cfi) VALUES (?, ?, ?)'
 );
@@ -2684,7 +2691,13 @@ async function sentenceSupplements(book, payload, { origin = 'auto', localContex
   const missing = [];
   for (const record of records) {
     if (!refresh || record.readOnly) {
-      const row = getParagraphAnalysis.get(record.cacheKey);
+      let row = getParagraphAnalysis.get(record.cacheKey);
+      if (!row && origin === 'auto' && !refresh) {
+        // A wording preference affects future answers, but keeps completed automatic explanations.
+        const version = { ...record.version };
+        delete version.readerProfile;
+        row = getPriorProfileAnalysis.get(record.paragraphId, record.textHash, JSON.stringify(version));
+      }
       if (row) {
         resultByKey.set(record.cacheKey, {
           cfi: record.target.cfi,
