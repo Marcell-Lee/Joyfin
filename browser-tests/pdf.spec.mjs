@@ -271,3 +271,64 @@ test('访客 PDF 保存在浏览器，刷新可续读且不会上传全文', asy
     await rm(outputDir, { recursive: true, force: true });
   }
 });
+
+test('打开句旁解读时 PDF 原版文字仍可见', async ({ page }, testInfo) => {
+  await page.addInitScript(() => localStorage.setItem('fish-display-mode', 'bubble'));
+  let anchor;
+  await page.route('**/api/books/*/sentence-supplements', route => {
+    const { targets } = route.request().postDataJSON();
+    return route.fulfill({ json: { state: 'ready', sentences: targets.map(target => {
+      const quote = target.text;
+      const items = quote.startsWith('The first page') ? [{
+        id: 'note-1', explanation: '这是一条例句解读。',
+        passage: { start: 0, end: quote.length, quote },
+      }] : [];
+      if (items.length) anchor = target.cfi;
+      return { id: target.id, state: 'ready', covered: true, items };
+    }) } });
+  });
+
+  await page.goto('/');
+  const title = 'PDF visible source ' + testInfo.project.name;
+  await page.locator('#file').setInputFiles({
+    name: 'source.pdf', mimeType: 'application/pdf', buffer: readingPdf(title),
+  });
+  await expect(page.locator('#import-title')).toHaveValue(title);
+  await page.locator('#confirm-import').click();
+  const view = page.locator('foliate-view');
+  await expect.poll(() => view.evaluate(element => Boolean(
+    element.renderer?.getContents()[0]?.overlayer?.element.querySelector('g'),
+  ))).toBe(true);
+  const clip = await view.evaluate((element, cfi) => {
+    const { doc } = element.renderer.getContents()[0];
+    const rect = element.resolveCFI(cfi).anchor(doc).getClientRects()[0];
+    const frame = doc.defaultView.frameElement;
+    const box = frame.getBoundingClientRect();
+    const scale = box.width / frame.clientWidth;
+    return { x: Math.ceil(box.left + rect.left * scale), y: Math.ceil(box.top + rect.top * scale),
+      width: Math.floor(rect.width * scale) - 1, height: Math.floor(rect.height * scale) - 2 };
+  }, anchor);
+  const ink = async () => {
+    const bytes = await page.screenshot({ clip, animations: 'disabled' });
+    return page.evaluate(async data => {
+      const png = await createImageBitmap(new Blob([Uint8Array.from(atob(data), c => c.charCodeAt(0))]));
+      const canvas = new OffscreenCanvas(png.width, png.height);
+      const context = canvas.getContext('2d');
+      context.drawImage(png, 0, 0);
+      const pixels = context.getImageData(0, 0, png.width, png.height).data;
+      let count = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i] < 135 && pixels[i + 1] < 135 && pixels[i + 2] < 135) count++;
+      }
+      return count;
+    }, bytes.toString('base64'));
+  };
+  const before = await ink();
+  expect(before).toBeGreaterThan(10);
+  const x = clip.x + clip.width / 2;
+  const y = clip.y + clip.height / 2;
+  if (testInfo.project.name === 'mobile') await page.touchscreen.tap(x, y);
+  else await page.mouse.click(x, y);
+  await expect(page.locator('#explanation')).toHaveText('这是一条例句解读。');
+  expect(await ink()).toBeGreaterThan(before * 0.5);
+});

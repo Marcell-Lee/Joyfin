@@ -5155,7 +5155,9 @@ async function openBook(record, parsed, {
         }
       });
       const style = doc.createElement('style');
-      style.textContent = '::highlight(reading-note) { background-color: #e7e4d1; } ' +
+      // In original PDF mode the visible glyphs are below the transparent text layer.
+      const noteTint = book.isPDF && book.pdfLayout === 'original' ? '#e7e4d148' : '#e7e4d1';
+      style.textContent = `::highlight(reading-note) { background-color: ${noteTint}; } ` +
         '::highlight(personal-focus) { background-color: #e6c47a80; } ' +
         '::highlight(book-search-hit) { background-color: #e8bd615f; }';
       doc.head?.append(style);
