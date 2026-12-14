@@ -55,7 +55,11 @@ jobs:
       - if: matrix.platform == 'Android' || matrix.platform == 'iOS'
         run: npm ci --prefix mobile
       - if: matrix.platform == 'iOS'
-        run: bash mobile/build-ios.sh
+        run: |
+          npm ci
+          npx playwright install webkit
+          npx playwright test --config=playwright.mobile.config.mjs
+          bash mobile/build-ios.sh
       - if: matrix.platform == 'Android'
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:

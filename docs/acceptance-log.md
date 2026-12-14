@@ -65,3 +65,6 @@
 - 本机打包测试已启动双架构 macOS 应用，确认虚线显示、重启读取设置、无应用会话的外部请求被拒绝。iOS 真机目标编译与未签名 IPA 结构验证通过。工作流用 actionlint 检查。独立审查对初版没有发现发布阻塞。
 - 样书 GIF 用真实 Chromium 操作生成，约 9 秒，复现见 scripts/record-demo.mjs。书架使用临时阅读库。证据在 artifacts/desktop、artifacts/mobile-qa 和 artifacts/installers。
 - 第一轮 GitHub 构建（49206971650）Node 447/447，公开包 250 个文件且仅内置样书，检查通过。Windows、macOS、iOS 均完成，Android 构建机找不到 sdkmanager，发布任务按预期跳过。修正为明确准备 Android SDK 工具，按独立审查建议改用 Xcode 26 环境及 iOS 18 最低版本，核对生成工程与工作流语法。
+- 第二轮（49207268687）v0.1.2 四端和发布任务全部通过。按 README 下载四个文件，SHA-256 全部匹配，DMG 自检通过，APK v2/v3 签名验证通过，IPA 压缩结构完整，最低系统版本 18.0。两个移动包均关闭托管 API 且没有生成地址。
+- 附加 WebKit 回归复现临时 IndexedDB 写入 Blob 会中止事务。安装版改存 ArrayBuffer，读取时兼容原有 Blob。WebKit 手机流程修复前导入报错，修复后通过，复核无阻塞。iOS 构建新增同一测试。复现记录在 artifacts/installers/webkit-before.md、webkit-after.log。iOS 模拟器启动时系统迁移未完成，未做原生交互验收。
+- 修订版回归通过。Node 447/447（接口和模拟 DOM），Chromium 桌面与手机 40/40，独立移动 WebKit 1/1，本机 HTTP 40/40，静态包 250 文件与公开检查均正常。证据在 artifacts/verify/2026-12-14T03-46-53.231Z-OeCLqY/ 及 artifacts/installers/。

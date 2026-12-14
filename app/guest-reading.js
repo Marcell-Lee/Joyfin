@@ -102,7 +102,7 @@ function withBookReading(book, reading) {
     ...(reading?.settings && { spoilerFree: reading.settings.spoilerFree }) };
 }
 
-export function saveGuestImportedBook(file, record) {
+export async function saveGuestImportedBook(file, record) {
   const { id, title, author = '', format, formatVersion, mediaType, spoilerFree, type } = record ?? {};
   const storageExt = String(record?.storageExt || record?.extension || format).replace(/^\./, '');
   const validFormat = (format === 'epub' && storageExt === 'epub' && mediaType === 'application/epub+zip') ||
@@ -111,7 +111,11 @@ export function saveGuestImportedBook(file, record) {
       !validFormat || !shortText(title, 300) || !title.trim() || !shortText(author, 300)) {
     throw apiError('无法导入这个文档，请检查文件和书籍信息。', 400);
   }
-  const blob = file.slice(0, file.size, mediaType);
+  // Some WebKit stores abort the whole transaction when asked to persist a Blob.
+  // Prepare bytes first, before the transaction can auto-close.
+  const content = globalThis.EASY2READ_PUBLIC_CONFIG?.mobileInstall
+    ? { bytes: await file.arrayBuffer(), mediaType }
+    : file.slice(0, file.size, mediaType);
   return accessReading('shelf', (shelf, store) => {
     const imports = shelf.imports ??= {};
     if (imports[id]) return { ...imports[id], alreadyImported: true };
@@ -131,7 +135,7 @@ export function saveGuestImportedBook(file, record) {
         store.transaction.abort();
       }
     };
-    store.put(blob, importFileKey(id));
+    store.put(content, importFileKey(id));
     imports[id] = book;
     return book;
   }).then(async book => withBookReading(book, await readReading(bookKey(id)))).catch(error => {
@@ -144,8 +148,11 @@ export async function readGuestImportedBook(id) {
   return isIdentifier(id) ? (await readReading('shelf'))?.imports?.[id] : undefined;
 }
 
-export function readGuestImportedFile(id) {
-  return isIdentifier(id) ? readReading(importFileKey(id)) : undefined;
+export async function readGuestImportedFile(id) {
+  if (!isIdentifier(id)) return;
+  const content = await readReading(importFileKey(id));
+  if (content?.bytes instanceof ArrayBuffer) return new Blob([content.bytes], { type: content.mediaType });
+  return content; // Existing installations and the web app store Blobs directly.
 }
 
 export function removeGuestImportedBook(id) {
