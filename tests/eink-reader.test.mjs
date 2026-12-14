@@ -37,7 +37,7 @@ test('e-ink keeps a single column paginated, while standard mobile scrolls', () 
       removeAttribute: key => attrs.delete(key), toggleAttribute() {},
     };
     const scope = {
-      eInk, stage: { clientWidth: 768 }, font: 20, columnPreference: 'auto',
+      eInk, stage: { clientWidth: 768 }, font: 20, pageTurnMode: 'auto', columnPreference: 'auto',
       spacing: { 'reader-page-margin': 'standard' }, readerSpacing: { 'reader-page-margin': { standard: 26 } },
       readerPage: { hasAttribute: () => false },
     };

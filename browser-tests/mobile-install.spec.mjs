@@ -271,3 +271,56 @@ test('墨水屏平板上设置按键、个人模型、正文加粗和翻页', as
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('切换左右和上下翻页，触屏只响应选定方向，重开后保留', async ({ page, browserName }, info) => {
+  test.skip(browserName !== 'chromium');
+  const folder = await mkdtemp(join(tmpdir(), 'joyfin-turn-'));
+  const outputDir = join(folder, 'mobile');
+  let server;
+  try {
+    await buildMobile({ outputDir, allowExternalOutput: true });
+    server = await servePublicBuild(outputDir);
+    await page.goto(server.address);
+    await page.click('#shelf-import-toggle');
+    const chooser = page.waitForEvent('filechooser');
+    await page.click('#shelf-import-file');
+    await (await chooser).setFiles({ name: '翻页测试.txt', mimeType: 'text/plain',
+      buffer: Buffer.from('一叶小舟穿过两岸的树影，停在桥下。\n\n'.repeat(200)) });
+    await page.click('#confirm-import');
+    const progress = page.locator('#progress');
+    await expect(progress).toContainText('%');
+    const cdp = await page.context().newCDPSession(page);
+    const swipe = async (dx, dy) => {
+      const point = (x,y) => [{ x, y }];
+      for (const [type, touchPoints] of [['touchStart', point(280,420)],
+        ['touchMove', point(280+dx,420+dy)], ['touchEnd', []]]) {
+        await cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+      }
+    };
+    const control = mode => page.locator('[data-turn-mode="' + mode + '"]');
+    const scrolled = () => page.locator('foliate-view').evaluate(view => view.renderer.scrolled);
+    for (const mode of ['horizontal', 'vertical']) {
+      await page.click('#reader-appearance');
+      await control(mode).click();
+      await expect(control(mode)).toHaveAttribute('aria-pressed', 'true');
+      await page.click('#reader-appearance');
+      await expect.poll(scrolled).toBe(false);
+      await page.waitForTimeout(350);
+      const start = await progress.textContent();
+      const vertical = mode === 'vertical';
+      await swipe(vertical ? -135 : 0, vertical ? 0 : -135);
+      await page.waitForTimeout(250);
+      await expect(progress).toHaveText(start);
+      await swipe(vertical ? 0 : -135, vertical ? -135 : 0);
+      await expect(progress).not.toHaveText(start);
+    }
+    await page.reload();
+    await page.click('#reader-appearance');
+    await expect(control('vertical')).toHaveAttribute('aria-pressed', 'true');
+    await control('auto').click();
+    if (info.project.name === 'mobile') await expect.poll(scrolled).toBe(true);
+  } finally {
+    await server?.close();
+    await rm(folder, { recursive: true, force: true });
+  }
+});

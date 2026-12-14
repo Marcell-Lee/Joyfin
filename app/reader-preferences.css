@@ -297,3 +297,24 @@
 .pdf-controls { margin-bottom: 12px; }
 .pdf-controls label { display: inline-flex; align-items: center; gap: 4px; }
 .pdf-controls input { inline-size: 5em; }
+
+.page-turn-choice {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.page-turn-choice span { margin-right: auto; }
+#reader-type .page-turn-choice button {
+  padding: 0 7px;
+  min-height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font-size: 13px;
+  color: inherit;
+}
+#reader-type .page-turn-choice button[aria-pressed="true"] {
+  background: var(--appearance-ink, var(--ink));
+  color: var(--appearance-paper, var(--paper));
+}

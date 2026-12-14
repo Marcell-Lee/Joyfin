@@ -213,6 +213,7 @@ function selectedReaderFont() {
     options.find(option => option.category === fontCategory) ?? options[0];
 }
 
+let pageTurnMode = getReaderChoice('reader-turn-mode', ['auto', 'horizontal', 'vertical'], 'auto');
 let columnPreference = localStorage.getItem('reader-columns');
 if (!['auto', 'one', 'two'].includes(columnPreference)) columnPreference = 'auto';
 const chatFontSizes = ['14', '16', '18', '20', '22'];
@@ -3631,7 +3632,10 @@ function applyLayout(session, updateStyles = false) {
     view.renderer.setAttribute('max-column-count', String(columns));
     view.renderer.toggleAttribute('reader-spread', columns === 2);
     view.renderer.setAttribute('reader-page-numbers', '');
-    if (columns === 1 && !eInk) view.renderer.setAttribute('flow', 'scrolled');
+  }
+  const scrolling = columns === 1 && !eInk && pageTurnMode === 'auto';
+  if (scrolling !== (view.renderer.getAttribute('flow') === 'scrolled')) {
+    if (scrolling) view.renderer.setAttribute('flow', 'scrolled');
     else view.renderer.removeAttribute('flow');
   }
   const margin = spacing['reader-page-margin'];
@@ -5465,6 +5469,8 @@ function bindPageGestures(target, getSession) {
         event.ctrlKey || event.metaKey || event.shiftKey || selectionActive()) return;
     const deltaMode = event.deltaMode;
     const horizontal = Math.abs(event.deltaX) > Math.abs(event.deltaY);
+    // Vertical wheel events also come from a regular mouse in either mode.
+    if (pageTurnMode === 'vertical' && horizontal) return;
     const delta = horizontal ? event.deltaX : event.deltaY;
     if (!delta) return;
     if (session.book.isPDF && session.view.isFixedLayout) {
@@ -5528,7 +5534,8 @@ function bindPageGestures(target, getSession) {
     }
     const finger = event.touches[0];
     const dx = Math.abs(finger.clientX - touch.x), dy = Math.abs(finger.clientY - touch.y);
-    if (dx > 12 && dx > dy * 1.35) event.preventDefault();
+    const vertical = pageTurnMode === 'vertical';
+    if (vertical ? dy > 12 && dy > dx * 1.35 : dx > 12 && dx > dy * 1.35) event.preventDefault();
   }, options);
   target.addEventListener('touchcancel', () => { touch = null; });
   target.addEventListener('touchend', event => {
@@ -5539,9 +5546,12 @@ function bindPageGestures(target, getSession) {
     const finger = Array.from(event.changedTouches).find(value => value.identifier === start.id);
     if (!finger) return;
     const dx = finger.clientX - start.x, dy = finger.clientY - start.y;
-    if (Math.abs(dx) < 45 || Math.abs(dx) < Math.abs(dy) * 1.35) return;
+    const vertical = pageTurnMode === 'vertical';
+    const distance = Math.abs(vertical ? dy : dx);
+    if (distance < 45 || distance < Math.abs(vertical ? dx : dy) * 1.35) return;
     event.preventDefault();
-    turnAcross(start.session, dx < 0);
+    if (vertical) turn(dy < 0);
+    else turnAcross(start.session, dx < 0);
   }, options);
 }
 
@@ -5590,6 +5600,9 @@ function syncPdfControls(session) {
 function syncReaderPreferences() {
   const fixed = Boolean(active?.view.isFixedLayout);
   const family = selectedReaderFont();
+  for (const button of document.querySelectorAll('[data-turn-mode]')) {
+    button.setAttribute('aria-pressed', String(pageTurnMode === button.dataset.turnMode));
+  }
   $('reader-columns').value = columnPreference;
   $('reader-columns').disabled = fixed || Boolean(active?.book?.isPDF);
   $('smaller').disabled = fixed || font === 15;
@@ -6306,6 +6319,14 @@ personalNote.addEventListener('close', () => {
   renderPersonalNoteAi(null);
   scheduleToolsHide();
 });
+for (const button of document.querySelectorAll('[data-turn-mode]')) {
+  button.onclick = () => {
+    if (pageTurnMode === button.dataset.turnMode) return;
+    pageTurnMode = button.dataset.turnMode;
+    localStorage.setItem('reader-turn-mode', pageTurnMode);
+    reflowReaderPreferences();
+  };
+}
 $('reader-columns').onchange = event => {
   columnPreference = event.target.value;
   localStorage.setItem('reader-columns', columnPreference);

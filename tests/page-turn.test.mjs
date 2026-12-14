@@ -5,7 +5,7 @@ import { runInNewContext } from 'node:vm';
 
 const source = readFileSync(new URL('../app/reader.js', import.meta.url), 'utf8');
 
-function trackpad({ dir = 'ltr', view } = {}) {
+function trackpad({ dir = 'ltr', view, pageTurnMode = 'auto' } = {}) {
   const handlers = new Map();
   const turns = [];
   const session = { book: { dir }, view };
@@ -20,7 +20,7 @@ function trackpad({ dir = 'ltr', view } = {}) {
     source.slice(source.indexOf('function turn(next)'), source.indexOf('function resizeText(')),
   ].join('\n') : '';
   runInNewContext(navigation + code + '\nbindPageGestures(target, () => session);', {
-    target, session, canGestureTurn: () => true,
+    target, session, pageTurnMode, window: {}, canGestureTurn: () => true,
     active: session, clearPersonalSelection() {}, leaveEvidence() {}, closeNote() {}, setToc() {},
     readerSearch: { leave() {} },
     turn: next => turns.push(next),
@@ -32,7 +32,12 @@ function trackpad({ dir = 'ltr', view } = {}) {
       preventDefault() { prevented = true; } });
     return prevented;
   };
-  return { wheel, turns, session };
+  const swipe = (x, y) => {
+    const finger = { identifier: 1, clientX: 0, clientY: 0 };
+    handlers.get('touchstart')({ touches: [finger], target });
+    handlers.get('touchend')({ changedTouches: [{ ...finger, clientX: x, clientY: y }], preventDefault() {} });
+  };
+  return { wheel, turns, session, swipe };
 }
 
 test('wheel momentum turns once and a deliberate reversal can turn back', () => {
@@ -96,4 +101,24 @@ test('single-column scrolling leaves wheel deltas to the reader overflow contain
   assert.equal(wheel(0, 120), false);
   assert.equal(wheel(20, 3, 0, 1), false);
   assert.deepEqual(turns, []);
+});
+
+test('selected page axis ignores perpendicular and diagonal swipes, and vertical is independent of RTL', () => {
+  for (const pageTurnMode of ['horizontal', 'vertical']) {
+    const { swipe, turns } = trackpad({ pageTurnMode, dir: 'rtl' });
+    swipe(-100, 0);
+    swipe(100, 0);
+    swipe(0, -100);
+    swipe(0, 100);
+    swipe(100, 100);
+    swipe(20, 20);
+    assert.deepEqual(turns, pageTurnMode === 'vertical' ? [true, false] : [false, true]);
+  }
+});
+
+test('vertical mode ignores horizontal trackpad gestures but preserves the mouse wheel', () => {
+  const { wheel, turns } = trackpad({ pageTurnMode: 'vertical' });
+  assert.equal(wheel(0, 0, 80), false);
+  assert.equal(wheel(20, 120), true);
+  assert.deepEqual(turns, [true]);
 });

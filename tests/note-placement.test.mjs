@@ -101,7 +101,7 @@ test('resizing a book expands the page measure while keeping the chosen font siz
   };
   const readerStage = { clientWidth: 1280, clientHeight: 800 };
   const context = {
-    stage: readerStage, font: 20, columnPreference: 'two',
+    stage: readerStage, font: 20, pageTurnMode: 'auto', columnPreference: 'two',
     readerPage: { hasAttribute: () => false },
     spacing: { 'reader-page-margin': 'standard' },
     readerSpacing: { 'reader-page-margin': { standard: 26 } },
