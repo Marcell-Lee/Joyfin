@@ -1,5 +1,6 @@
+import { createHash } from 'node:crypto';
 import { test, expect } from '@playwright/test';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildMobile } from '../scripts/build-mobile.mjs';
@@ -57,7 +58,7 @@ for (const harmonyOS of [false, true]) test((harmonyOS ? '鸿蒙' : 'Capacitor')
     const marked = () => view.evaluate(element => element.renderer?.getContents()
       .some(({ overlayer }) => Boolean(overlayer?.element.querySelector('svg g'))));
     await page.goto(server.address);
-    await expect(page.locator('#nav-catalog')).toBeHidden();
+    await expect(page.locator('#nav-catalog')).toBeVisible();
     await page.locator('#books').getByRole('button', { name: /^读懂一句话/ }).click();
     await expect.poll(marked).toBe(true);
     const point = await view.evaluate(element => {
@@ -123,5 +124,57 @@ for (const harmonyOS of [false, true]) test((harmonyOS ? '鸿蒙' : 'Capacitor')
   } finally {
     await server?.close();
     await rm(folder, { recursive: true, force: true });
+  }
+});
+
+for (const harmonyOS of [false, true]) test((harmonyOS ? '鸿蒙' : 'Capacitor') +
+  '书城重试，下载后离线重开', async ({ page }) => {
+  const dir = await mkdtemp(join(tmpdir(), 'joyfin-store-'));
+  const outputDir = join(dir, 'mobile');
+  let server;
+  try {
+    await buildMobile({ harmonyOS, outputDir, allowExternalOutput: true });
+    server = await servePublicBuild(outputDir);
+    const epub = await readFile('app/sample.epub');
+    const id = createHash('sha256').update(epub).digest('hex');
+    const books = [{ id, title: '在线书籍', authors: ['作者'], publicReadable: true, fileUrl: './books/' + id + '.epub' }];
+    let lists = 0;
+    let downloads = 0;
+    const respond = url => {
+      if (url.endsWith('/api/catalog.json')) return { status: ++lists === 1 ? 503 : 200, data: { books } };
+      expect(url).toBe('https://joyfin.jiale888.online/books/' + id + '.epub');
+      return { status: ++downloads === 1 ? 503 : 200, data: epub.toString('base64') };
+    };
+    if (harmonyOS) {
+      await page.route('https://joyfin.jiale888.online/**', route => {
+        const { status, data } = respond(route.request().url());
+        return route.fulfill({ status, headers: { 'Access-Control-Allow-Origin': '*' },
+          ...(typeof data === 'string' ? { body: epub } : { json: data }) });
+      });
+    } else {
+      await page.exposeFunction('catalogRequest', options => respond(options.url));
+      await page.addInitScript(() => {
+        window.Capacitor = { Plugins: { CapacitorHttp: { request: window.catalogRequest } } };
+      });
+    }
+    await page.goto(server.address);
+    await expect(page.locator('#books button').first()).toBeVisible();
+    expect(lists).toBe(0);
+    await page.locator('#nav-catalog').click();
+    await page.locator('#catalog-retry').click();
+    await page.locator('#catalog-search').fill('在线');
+    await expect(page.locator('.catalog-cover')).toHaveCount(1);
+    expect(downloads).toBe(0);
+    await page.locator('.catalog-cover-band-add').click();
+    await page.getByRole('button', { name: /重试下载/ }).click();
+    await expect(page.locator('.catalog-book[data-member=true]')).toHaveCount(1);
+    await page.locator('#nav-shelf').click();
+    await page.reload();
+    await page.getByRole('button', { name: /^在线书籍/ }).first().click();
+    await expect(page.locator('foliate-view')).toBeAttached();
+    expect([lists, downloads]).toEqual([2, 2]);
+  } finally {
+    await server?.close();
+    await rm(dir, { recursive: true, force: true });
   }
 });

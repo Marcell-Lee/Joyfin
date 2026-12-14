@@ -1,9 +1,50 @@
 import { webview } from '@kit.ArkWeb';
+import { http } from '@kit.NetworkKit';
 import { picker } from '@kit.CoreFileKit';
 
 const ROOT = 'https://joyfin.invalid/';
 const HOME = ROOT + 'index.html';
 const COMPLETIONS = 'https://api.deepseek.com/chat/completions';
+
+const CATALOG = 'https://joyfin.jiale888.online';
+const ONLINE = ROOT + 'online/';
+
+function remoteResource(path: string): WebResourceResponse {
+  const resource = new WebResourceResponse();
+  resource.setResponseIsReady(false);
+  const task = http.createHttp();
+  const limit = (path.startsWith('books/') ? 40 : 5) * 1024 * 1024;
+  task.request(CATALOG + '/' + path, {
+    method: http.RequestMethod.GET,
+    expectDataType: http.HttpDataType.ARRAY_BUFFER,
+    usingCache: false,
+    connectTimeout: 15000,
+    readTimeout: 45000,
+    maxLimit: limit
+  }).then((result: http.HttpResponse) => {
+    if (result.responseCode !== 200 || !(result.result instanceof ArrayBuffer) || result.result.byteLength > limit) {
+      throw new Error('Catalog unavailable');
+    }
+    resource.setResponseCode(200);
+    resource.setReasonMessage('OK');
+    resource.setResponseMimeType(contentType(path));
+    resource.setResponseEncoding('UTF-8');
+    resource.setResponseHeader([
+      { headerKey: 'Cache-Control', headerValue: 'no-store' },
+      { headerKey: 'X-Content-Type-Options', headerValue: 'nosniff' }
+    ]);
+    resource.setResponseData(result.result);
+  }).catch(() => {
+    resource.setResponseCode(502);
+    resource.setReasonMessage('Bad Gateway');
+    resource.setResponseMimeType('text/plain');
+    resource.setResponseData('Catalog unavailable');
+  }).finally(() => {
+    resource.setResponseIsReady(true);
+    task.destroy();
+  });
+  return resource;
+}
 
 function contentType(path: string): string {
   switch (path.slice(path.lastIndexOf('.') + 1)) {
@@ -16,6 +57,9 @@ function contentType(path: string): string {
     case 'epub': return 'application/epub+zip';
     case 'pdf': return 'application/pdf';
     case 'wasm': return 'application/wasm';
+    case 'jpg':
+    case 'jpeg': return 'image/jpeg';
+    case 'webp': return 'image/webp';
     case 'png': return 'image/png';
     case 'svg': return 'image/svg+xml';
     case 'ttf': return 'font/ttf';
@@ -51,8 +95,14 @@ struct Index {
     const url = request.getRequestUrl();
     const method = request.getRequestMethod();
     if (!request.isMainFrame()) {
-      // The document renderer creates in-memory frames and images. Only the
-      // personal model's CORS preflight and POST may leave the application.
+      // Only fixed, read-only catalog paths are served by the native HTTP client.
+      if (method === 'GET' && url.startsWith(ONLINE)) {
+        const path = url.slice(ONLINE.length);
+        if (path === 'api/catalog.json' || /^books\/[a-f0-9]{64}\.epub$/.test(path) ||
+          /^covers\/[a-f0-9]{64}\.(jpg|jpeg|png|webp)$/.test(path)) {
+          return remoteResource(path);
+        }
+      }
       if (localFrame(url) || url.startsWith('data:') ||
         (url === COMPLETIONS && (method === 'OPTIONS' || method === 'POST'))) {
         return null;

@@ -1,5 +1,13 @@
 # 构建和分发 Joyfin
 
+## 安装版书城
+
+Windows、macOS、Android、iOS 和鸿蒙的安装版在首次进入书城时读取 [在线目录](https://joyfin.jiale888.online/api/catalog.json)，按需加载封面。每次重新启动后再进入书城会获取最新书目。下载时核对 EPUB 的 SHA-256，校验通过后才写入本机书架。下载失败可以重试。
+
+打开本机书架和已下载的书不依赖书城联网。阅读进度、批注和模型密钥不随书城请求上传，网页版的预生成解读也不随书籍下载。各设备的书架独立。
+
+## 全平台构建
+
 在 [全平台安装包](https://github.com/Marcell-Lee/Joyfin/actions/workflows/installers.yml) 选择 **Run workflow** 和 `main`。也可在已登录、有仓库写权限的 GitHub CLI 环境运行 `npm run build:installers`。两种入口都构建 GitHub 上的 main，本地未推送的更改不会参与。GitHub 会分配对应的 Windows、macOS 和 Linux 环境，不要求本机同时安装三套工具。
 
 每次运行分配一个 `0.1.运行编号` 版本。五个平台并行打包，只有验证和所有构建都通过、main 仍是本次提交，才发布带 SHA256SUMS 的 Release。只做测试时，在网页取消发布选项，然后到该次运行的 Artifacts 取包。失败时查看对应任务的日志，之前的最新版保持不变。

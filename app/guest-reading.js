@@ -122,7 +122,8 @@ export async function saveGuestImportedBook(file, record) {
     const book = { id, title: title.trim(), author: author.trim(), format,
       formatVersion: shortText(formatVersion, 50) ? formatVersion : null, mediaType, storageExt,
       added: Date.now(), location: null, progress: 0, spoilerFree: spoilerFree !== false,
-      bookSource: 'imported', guestImportedBook: true, importInstance: crypto.randomUUID() };
+      bookSource: record.bookSource === 'catalog' ? 'catalog' : 'imported',
+      guestImportedBook: true, importInstance: crypto.randomUUID() };
     const request = store.get(bookKey(id));
     request.onsuccess = () => {
       try {
@@ -144,8 +145,9 @@ export async function saveGuestImportedBook(file, record) {
   });
 }
 
-export async function readGuestImportedBook(id) {
-  return isIdentifier(id) ? (await readReading('shelf'))?.imports?.[id] : undefined;
+export async function readGuestImportedBook(id, { withReading = false } = {}) {
+  const book = isIdentifier(id) ? (await readReading('shelf'))?.imports?.[id] : undefined;
+  return book && withReading ? withBookReading(book, await readReading(bookKey(id))) : book;
 }
 
 export async function readGuestImportedFile(id) {
@@ -165,7 +167,7 @@ export function removeGuestImportedBook(id) {
     for (const kind of ['chat-entry', 'chat-id', 'chat-topic']) {
       store.delete(IDBKeyRange.bound([kind, id], [kind, id, []], true, true));
     }
-    return { deleted: { id, title: book.title, bookSource: 'imported' } };
+    return { deleted: { id, title: book.title, bookSource: book.bookSource || 'imported' } };
   });
 }
 
@@ -176,7 +178,7 @@ export async function guestBooks(config, getJson, getCatalog) {
     if (!books.has(book.id)) books.set(book.id, book);
   }
   const additions = Object.entries(shelf?.additions ?? {});
-  if (additions.length) {
+  if (additions.length && !config.mobileInstall) {
     const catalog = await getCatalog();
     for (const [id, added] of additions) {
       const book = catalog.get(id);

@@ -67,6 +67,7 @@ export function createCatalogController({
   root,
   request = requestJson,
   onOpenBook = () => {},
+  onAdded = () => {},
   scrollElement = null,
   onOverlayChange = () => {},
 } = {}) {
@@ -124,6 +125,9 @@ export function createCatalogController({
     composing: false,
     openActionsId: null,
     addingIds: new Set(),
+    failedDownloads: new Set(),
+    online: false,
+    openToken: 0,
   };
   const actionRows = new Map();
 
@@ -430,10 +434,17 @@ export function createCatalogController({
     });
   }
 
-  function makeCover(book, guestMember, status, coverage) {
+  async function openOnlineBook(book, trigger) {
+    if (state.addingIds.has(book.id)) return;
+    const token = ++state.openToken;
+    const local = memberFor(book) || await addBookToShelf(book, trigger);
+    if (local && token === state.openToken && !root.hidden) onOpenBook(local, snapshotState());
+  }
+
+  function makeCover(book, guestMember, status, coverage, unavailable) {
     const shell = documentFor.createElement('div');
     shell.className = 'catalog-cover-shell';
-    const cover = documentFor.createElement(guestMember ? 'button' : 'div');
+    const cover = documentFor.createElement(state.online || guestMember ? 'button' : 'div');
     cover.className = 'book-cover catalog-cover';
     cover.dataset.bookId = book.id;
     const author = displayAuthor(book);
@@ -446,7 +457,15 @@ export function createCatalogController({
     });
     const identity = [english?.title ?? (book.title || '未命名'), author, english && '英文原著',
       english?.description, coverage, status].filter(Boolean).join('，');
-    if (guestMember) {
+    if (state.online) {
+      cover.type = 'button';
+      const action = memberFor(book) ? '阅读' : '加入书架并阅读';
+      cover.disabled = unavailable;
+      cover.setAttribute('aria-disabled', String(unavailable || state.addingIds.has(book.id)));
+      cover.setAttribute('aria-label', unavailable ? identity : `${identity}。${action}`);
+      cover.title = unavailable ? identity : action;
+      cover.onclick = () => openOnlineBook(book, cover);
+    } else if (guestMember) {
       cover.type = 'button';
       cover.setAttribute('aria-label', `${identity}。阅读`);
       cover.onclick = () => onOpenBook(guestMember, snapshotState());
@@ -541,14 +560,15 @@ export function createCatalogController({
     if (state.addingIds.has(book.id)) return;
     const restoreFocus = Boolean(trigger?.matches?.(':focus-visible'));
     const fromBand = trigger?.dataset.coverBand === 'true';
+    state.failedDownloads.delete(book.id);
     state.addingIds.add(book.id);
-    if (!fromBand) state.openActionsId = book.id;
-    render();
+    if (!fromBand && !state.online) state.openActionsId = book.id;
+    updateBook(book);
     const catalogButton = (action) => [...elements.grid.querySelectorAll('button')].find(
       button => button.dataset.bookId === book.id && button.dataset.action === action &&
         (action !== 'add' || button.dataset.coverBand === 'true'),
     );
-    const cover = () => guestCatalog ? catalogButton(undefined) : actionRows.get(book.id)?.cover;
+    const cover = () => state.online || guestCatalog ? catalogButton(undefined) : actionRows.get(book.id)?.cover;
     const pendingFocus = restoreFocus ? cover() : null;
     pendingFocus?.focus({ preventScroll: true });
     try {
@@ -557,19 +577,29 @@ export function createCatalogController({
       state.memberBooks.set(book.id, result.book);
       state.memberIds.add(book.id);
       setStatus(`《${book.title}》已加入书架。`);
+      if (state.online) onAdded(result.book);
+      return result.book;
     } catch (error) {
+      if (state.online) state.failedDownloads.add(book.id);
       setStatus(error.message || '加入书架失败，请重试。', { error: true });
     } finally {
       const keepFocus = pendingFocus && documentFor.activeElement === pendingFocus;
       state.addingIds.delete(book.id);
-      render();
+      updateBook(book);
       if (keepFocus) {
         const member = state.memberBooks.has(book.id);
-        const focus = fromBand ? (member ? cover() : catalogButton('add')) :
-          actionRows.get(book.id)?.buttons.get(member ? 'read' : 'add');
+        const focus = fromBand || state.online
+          ? (member || !fromBand ? cover() : catalogButton('add'))
+          : actionRows.get(book.id)?.buttons.get(member ? 'read' : 'add');
         focus?.focus({ preventScroll: true });
       }
     }
+  }
+
+  function updateBook(book) {
+    if (!state.online) return render();
+    const row = [...elements.grid.children].find(item => item.dataset.bookId === book.id);
+    if (row) row.replaceWith(renderBook(book));
   }
 
   function renderBook(book) {
@@ -579,20 +609,24 @@ export function createCatalogController({
     const member = memberFor(book);
     row.dataset.member = String(Boolean(member));
     if (state.openActionsId === book.id) row.dataset.actions = 'open';
-    const guestReader = guestCatalog && book.publicReadable === true && (member || book.fileUrl)
+    const guestReader = !state.online && guestCatalog && book.publicReadable === true && (member || book.fileUrl)
       ? previewRecord(book, member)
       : null;
-    const unavailable = guestCatalog ? !guestReader :
-      !member && (publicPreview || (book.availability && book.availability !== 'available'));
-    const status = unavailable ? (guestCatalog ? '仅展示书目' : publicPreview ? '在线试读准备中' : '暂不可用') :
-      member ? '已在书架' : '';
+    const missing = book.availability && book.availability !== 'available';
+    const unavailable = state.online ? !member && (book.publicReadable === false || missing) :
+      guestCatalog ? !guestReader : !member && (publicPreview || missing);
+    let status = member ? '已在书架' : '';
+    if (unavailable) {
+      status = state.online || !publicPreview ? '暂不可用' : guestCatalog ? '仅展示书目' : '在线试读准备中';
+    }
     const coverage = whaleReadingLabel(book.whaleReadingCoverage ?? undefined);
-    const { shell, cover } = makeCover(book, guestReader, status, coverage);
+    const { shell, cover } = makeCover(book, guestReader, status, coverage, unavailable);
     row.append(shell);
     let add;
     if (!unavailable && !member) {
       const adding = state.addingIds.has(book.id);
-      add = actionButton(book, adding ? '加入中…' : '加入书架', 'add', adding,
+      const label = state.failedDownloads.has(book.id) ? '重试下载' : '加入书架';
+      add = actionButton(book, adding ? '加入中…' : label, 'add', adding,
         button => addBookToShelf(book, button));
       add.className = 'catalog-cover-band-add';
       add.dataset.coverBand = 'true';
@@ -601,7 +635,7 @@ export function createCatalogController({
     shell.append(renderBookCoverBand(documentFor, {
       englishOriginal: book.englishOriginal, coverage, status, action: add,
     }));
-    if (guestCatalog) {
+    if (state.online || guestCatalog) {
       if (unavailable) row.dataset.catalogOnly = '';
       return row;
     }
@@ -682,7 +716,7 @@ export function createCatalogController({
     state.phase = 'loading';
     elements.retry.hidden = true;
     elements.grid.setAttribute('aria-busy', 'true');
-    setStatus('');
+    setStatus('正在加载书城…');
     try {
       const [catalog, books] = await Promise.all([
         request('/api/catalog'),
@@ -694,6 +728,7 @@ export function createCatalogController({
           ? '书城目录损坏，请重新安装资源包。'
           : '书城资源包尚未安装，请按 README 安装后重试。');
       }
+      state.online = catalog.online === true;
       state.books = Array.isArray(catalog.books) ? catalog.books : [];
       applyBooks(Array.isArray(books) ? books : []);
       syncFilters();
@@ -778,7 +813,9 @@ export function createCatalogController({
   }
 
   async function restoreState(saved = null) {
-    if (state.phase !== 'ready') await load();
+    const loaded = state.phase === 'ready';
+    if (!loaded) await load();
+    if (state.phase !== 'ready') return;
     if (saved && typeof saved === 'object') {
       state.query = String(saved.query || '');
       state.category = String(saved.category || '');
@@ -805,7 +842,7 @@ export function createCatalogController({
         root.ownerDocument?.defaultView?.requestAnimationFrame?.(restoreScroll);
       }
     }
-    await refreshMembership();
+    if (loaded) await refreshMembership();
   }
 
   elements.search.addEventListener('compositionstart', () => { state.composing = true; });
@@ -880,6 +917,7 @@ export function createCatalogController({
     render,
     resetFilters,
     closeOverlays() {
+      state.openToken++;
       closeActions();
       if (!elements.filterPanel.hidden) toggleFilterPanel(false);
     },

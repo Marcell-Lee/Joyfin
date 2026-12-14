@@ -24,6 +24,11 @@ function element(tag = 'div') {
       for (const item of items) item.parentElement = this;
       this.children.push(...items);
     },
+    replaceWith(item) {
+      item.parentElement = this.parentElement;
+      const siblings = this.parentElement.children;
+      siblings[siblings.indexOf(this)] = item;
+    },
     replaceChildren(...items) {
       for (const item of items) item.parentElement = this;
       this.children = items;
@@ -666,4 +671,66 @@ test('catalog markup and styles use a responsive cover grid with a desktop popov
   assert.match(sharedCss, /@media \(max-width: 760px\)[\s\S]*grid-template-columns:\s*repeat\(2/s);
   assert.match(sharedCss, /prefers-reduced-motion/);
   assert.doesNotMatch(css, /catalog-book-details|catalog-cover-action\s*\{[^}]*border-radius:\s*50%/);
+});
+
+for (const mobile of [false, true]) {
+  test(`installed ${mobile ? 'mobile' : 'desktop'} catalog downloads once, retries and opens the local copy`, async () => {
+    const source = { ...book('online', '远方', { cover: true }), publicReadable: true,
+      coverUrl: 'https://example.org/cover.png', fileUrl: 'https://example.org/file.epub' };
+    const run = harness([source], [], { publicPreview: mobile, publicConfig: mobile ? { mobileInstall: true, guestReading: true } : null });
+    const opened = [];
+    const local = { id: source.id, title: source.title, progress: .3 };
+    let downloads = 0;
+    const controller = createCatalogController({
+      root: run.root,
+      request: async (url, options) => {
+        if (url === '/api/catalog') return { online: true, books: [source] };
+        if (url === '/api/catalog/online/add') {
+          assert.equal(options.method, 'POST');
+          if (++downloads === 1) throw new Error('下载失败');
+          return { book: local };
+        }
+        return run.request(url, options);
+      },
+      onOpenBook: record => opened.push(record),
+    });
+    await controller.load();
+    const row = () => run.elements.get('#catalog-books').children[0];
+    const add = () => descendants(row(), 'catalog-cover-band-add')[0];
+    assert.equal(downloads, 0);
+    assert.match(coverIn(row()).attributes['aria-label'], /加入书架并阅读/);
+    assert.equal(coverIn(row()).children.find(child => child.tagName === 'IMG').referrerPolicy, 'no-referrer');
+    await add().click();
+    assert.match(run.elements.get('#catalog-status').textContent, /下载失败/);
+    assert.equal(add().disabled, false);
+    assert.equal(add().textContent, '重试下载');
+    const opening = coverIn(row()).click();
+    assert.equal(add().disabled, true);
+    await opening;
+    assert.equal(downloads, 2);
+    assert.equal(add(), undefined);
+    assert.deepEqual(opened, [local]);
+    await coverIn(row()).click();
+    assert.deepEqual(opened, [local, local]);
+    assert.equal(downloads, 2);
+  });
+}
+
+test('leaving an installed catalog during a download never opens the reader later', async () => {
+  const run = harness([book('title', '标题')]);
+  const opened = [];
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  const controller = createCatalogController({
+    root: run.root,
+    request: async url => url.endsWith('/add') ? pending : url === '/api/catalog'
+      ? { online: true, ...await run.request(url) } : run.request(url),
+    onOpenBook: record => opened.push(record),
+  });
+  await controller.load();
+  const opening = coverIn(run.elements.get('#catalog-books').children[0]).click();
+  controller.closeOverlays();
+  finish({ book: { id: 'title' } });
+  await opening;
+  assert.deepEqual(opened, []);
 });

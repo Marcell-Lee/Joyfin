@@ -77,3 +77,10 @@
 - 首轮云端编译 49210699643 下载并校验华为工具成功，ArkTS 编译器要求入口使用容器组件。改为使用 Column 容纳全屏 Web 组件，同时按 API 18 回调约定保留空值放行。
 - 修订版 452e67a 经独立审查并通过 [构建 49210910109](https://github.com/Marcell-Lee/Joyfin/actions/runs/49210910109)，五个平台一起发布为 [v0.1.5](https://github.com/Marcell-Lee/Joyfin/releases/tag/v0.1.5)。从 README 下载的未签名 HAP 与云端产物逐字节一致，大小 6,483,136 字节，SHA-256 为 `46d48500c34b93352785edd8dbc28a949c819e72725ba928f301b109419427bd`。五份发布校验值均与 GitHub 一致。
 - 成品声明 HarmonyOS 5.1、phone 和 2in1，具备全屏、分屏和自由窗口配置。核对离线资源时，独立构建仅生成时间不同。用成品中的网页资源模拟本地 HTTPS 来源及请求限制，桌面与手机 Chromium 共 12/12 通过，覆盖会意、假模型、五种格式导入重开。720 像素宽度下首屏只显示首段的一部分，按方向键滚到目标句后出现标记，放宽窗口可正常点击。详见 artifacts/harmony/download.log。未做真机或付费模型测试。
+
+## 2026-12-14 安装版在线书城
+
+- 安装版读取 joyfin.jiale888.online，实测 299 本书、34 张封面，线上目录与 Ubuntu 容器文件哈希相同。未修改线上部署。共享下载逻辑校验书籍内容，不加载网页版专属解读。
+- 目录、下载、缓存、模拟界面等专项回归 46/46，隔离服务固定端口 HTTP 40/40，公开构建检查通过。Windows 全量 Node 复测使用 --test-force-exit，453 通过，1 跳过，6 失败，与改动前复测失败项相同。四项为 SQLite 清理占用，另两项为 hosted-guest-diagnostics 和 precompute-insights 测试文件失败。
+- Chrome 桌面、手机安装版回归 8/8，覆盖目录与下载重试、重载后只读本地文件等。桌面服务模拟 Electron，联机加入 Pride and Prejudice，断开远程请求后重开成功。独立审查指出共享解读覆盖率会误导读者，已移除安装版标记并补测。
+- Pura 90 模拟器 HarmonyOS 6.1.1 实测线上目录、搜索《三十六计》、下载和阅读。更新本地未签名包后，书架及进度保留。未在鸿蒙真机、Android、iOS 或打包后的 Windows 和 macOS 安装程序上验收。本次未发布。

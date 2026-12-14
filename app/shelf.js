@@ -56,6 +56,7 @@ export function renderBookCover(document, cover, { id, title, author, url }) {
 
   const image = document.createElement('img');
   image.loading = 'lazy';
+  image.referrerPolicy = 'no-referrer';
   image.decoding = 'async';
   image.alt = '';
   image.addEventListener('load', () => {
@@ -115,7 +116,7 @@ export function bookRemovalActionLabel(book) {
 }
 
 export function bookRemovalDescription(book) {
-  if (book?.guestImportedBook) return '将从当前浏览器删除书籍、进度、笔记和伴读记录，无法恢复。';
+  if (book?.guestImportedBook && book.bookSource !== 'catalog') return '将从当前浏览器删除书籍、进度、笔记和伴读记录，无法恢复。';
   if (book?.publicCatalogBook) return '移出后仍可在书城打开，重新加入时会恢复阅读进度、笔记和设置。';
   return book?.bookSource === 'catalog'
     ? '从当前书架移除后，仍可在书城找到，并会清除本书阅读进度、笔记和设置。'

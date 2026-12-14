@@ -519,7 +519,6 @@ if (guestGuide) {
 $('file').accept += ',' + additionalDocumentTypes;
 if (publicConfig) {
   if (mobileInstall) {
-    $('nav-catalog').hidden = true;
     $('me-guest-ai').querySelector('small').textContent = '个人 DeepSeek 密钥、连接测试和自动洞察范围';
   }
   if (publicConfig.guestReading) {
@@ -6474,6 +6473,11 @@ catalogController = createCatalogController({
   onOverlayChange: opening => {
     appWorkspace.dataset.overlay = opening ? 'open' : 'closed';
     $('shelf-tools').inert = opening;
+  },
+  onAdded: book => {
+    if ($('shelf').hidden || shelfBooks.some(item => item.id === book.id)) return;
+    shelfBooks = [book, ...shelfBooks];
+    renderShelf();
   },
   onOpenBook: (book, state) => void openBook(book, undefined, {
     source: 'catalog',

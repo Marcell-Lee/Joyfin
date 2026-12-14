@@ -1,6 +1,6 @@
 import {
   addGuestBook, guestBookApi, guestBooks, guestProfile, readGuestImportedBook, readGuestImportedFile,
-  readGuestInsights, removeGuestBook, removeGuestImportedBook, saveGuestInsights, saveGuestSupplement,
+  readGuestInsights, removeGuestBook, removeGuestImportedBook, saveGuestImportedBook, saveGuestInsights, saveGuestSupplement,
 } from './guest-reading.js';
 import { generateGuestModel, readGuestModel } from './guest-model.js';
 
@@ -183,6 +183,40 @@ function guestUnavailable(message = '当前只能阅读已开放的书籍。', s
 
 const guestCatalogRequests = new Map();
 
+// Mobile shelf entries contain their own bytes. The online directory is only
+// used by the catalog page and explicit downloads, never to reopen a local book.
+let mobileBooks = new Map();
+const mobileDownloads = new Map();
+
+async function refreshMobileCatalog() {
+  const { loadOnlineCatalog } = await import('./online-catalog.js');
+  const catalog = await loadOnlineCatalog();
+  mobileBooks = new Map(catalog.books.map(book => [book.id, book]));
+  return { ...catalog, online: true };
+}
+
+async function downloadMobileBook(id) {
+  const existing = await readGuestImportedBook(id, { withReading: true });
+  if (existing) return { book: existing, created: false };
+  if (!mobileBooks.has(id)) await refreshMobileCatalog();
+  const item = mobileBooks.get(id);
+  if (!item) throw guestUnavailable('这本书已下架，请刷新书城。');
+  const { downloadCatalogBook } = await import('./online-catalog.js');
+  const bytes = await downloadCatalogBook(item);
+  const mediaType = 'application/epub+zip';
+  const book = await saveGuestImportedBook(new Blob([bytes], { type: mediaType }), {
+    id, title: item.title, author: item.author, bookSource: 'catalog', format: 'epub', mediaType,
+  });
+  return { book, created: !book.alreadyImported };
+}
+
+function addMobileBook(id) {
+  if (!mobileDownloads.has(id)) {
+    mobileDownloads.set(id, downloadMobileBook(id).finally(() => mobileDownloads.delete(id)));
+  }
+  return mobileDownloads.get(id);
+}
+
 function guestCatalog(config) {
   const key = config.catalogUrl;
   if (!guestCatalogRequests.has(key)) {
@@ -319,7 +353,9 @@ async function guestRequest(path, options, config, allowGeneration) {
   if (pathname === '/api/books' && method === 'GET') {
     return guestBooks(config, requestJson, async () => (await guestCatalog(config)).readable);
   }
-  if (pathname === '/api/catalog' && method === 'GET') return (await guestCatalog(config)).catalog;
+  if (pathname === '/api/catalog' && method === 'GET') {
+    return config.mobileInstall ? refreshMobileCatalog() : (await guestCatalog(config)).catalog;
+  }
   if (pathname === '/api/reader-profile') return guestProfile(method, body);
   if (pathname === '/api/model-settings') return { url: '', name: '', hasKey: false, publicPreview: true };
   if (pathname === '/api/activity') return { ok: true };
@@ -329,6 +365,10 @@ async function guestRequest(path, options, config, allowGeneration) {
     const id = addId ?? removeId;
     if (id === config.bookId) throw guestUnavailable('默认样书已在书架上。', 405);
     if (removeId && await readGuestImportedBook(id)) return removeGuestImportedBook(id);
+    if (config.mobileInstall) {
+      if (addId) return addMobileBook(addId);
+      throw guestUnavailable('书架上没有这本书。');
+    }
     const book = (await guestCatalog(config)).readable.get(id);
     if (!book) throw guestUnavailable();
     return addId ? addGuestBook(book) : removeGuestBook(book);
@@ -336,7 +376,7 @@ async function guestRequest(path, options, config, allowGeneration) {
   const [, bookId, action] = publicBookRoute.exec(pathname) ?? [];
   const imported = bookId && bookId !== config.bookId && bookId !== 'sample' && await readGuestImportedBook(bookId);
   if (!bookId || (bookId !== config.bookId && bookId !== 'sample' && !imported &&
-      !(await guestCatalog(config)).readable.has(bookId))) throw guestUnavailable();
+      (config.mobileInstall || !(await guestCatalog(config)).readable.has(bookId)))) throw guestUnavailable();
   const local = await guestBookApi(bookId, action, method, new URLSearchParams(query), body);
   if (local !== undefined) return local;
 
@@ -391,6 +431,7 @@ export async function publicGuestFetch(input, init, config, nativeFetch) {
     if (imported) return new Response(method === 'HEAD' ? null : imported, {
       headers: { 'Content-Type': imported.type, 'Content-Length': String(imported.size), 'Cache-Control': 'no-store' },
     });
+    if (config.mobileInstall) return Response.json({ error: '本机没有这本书，请从书城重新下载。' }, { status: 404 });
     const book = (await guestCatalog(config)).readable.get(bookId);
     if (book) return nativeFetch(book.fileUrl, init);
     return Response.json({ error: '当前只能阅读已开放的书籍。' }, { status: 404 });

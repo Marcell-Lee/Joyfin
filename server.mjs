@@ -21,6 +21,7 @@ import {
   sameModelCredentialEndpoint,
 } from './model-provider.mjs';
 import { parseEpubPackageMetadata } from './app/formats/epub.js';
+import { loadOnlineCatalog, downloadCatalogBook, downloadCatalogCover } from './app/online-catalog.js';
 import { configure as configureZip, ZipReader, BlobReader, TextWriter } from './app/vendor/foliate/vendor/zip.js';
 
 const root = dirname(fileURLToPath(import.meta.url));
@@ -45,6 +46,48 @@ try {
 const catalogAssets = resolve(process.env.EASY2READ_CATALOG_ASSETS ||
   resolve(root, '.catalog-assets', catalogSnapshot?.commit || 'current'));
 const catalog = await loadCatalogService({ catalogFile, assetsRoot: catalogAssets });
+let desktopBooks = new Map();
+let pendingDesktopCatalog;
+
+// Keep the Electron renderer on its private origin. Only the shared adapter
+// contacts the bookstore, and it receives no headers from the local request.
+async function listDesktopCatalog() {
+  if (pendingDesktopCatalog) return pendingDesktopCatalog;
+  pendingDesktopCatalog = loadOnlineCatalog().then(result => {
+    desktopBooks = new Map(result.books.map(book => [book.id, book]));
+    return {
+      ...result, online: true,
+      books: result.books.map(({ fileUrl, coverUrl, ...book }) => ({
+        ...book, coverAvailable: Boolean(coverUrl),
+        coverUrl: coverUrl ? `/api/catalog/${book.id}/cover` : null,
+      })),
+    };
+  }).catch(() => {
+    fail(503, '暂时连不上书城，请检查网络后重试。已加入书架的书仍可离线阅读。');
+  }).finally(() => { pendingDesktopCatalog = undefined; });
+  return pendingDesktopCatalog;
+}
+
+async function serveDesktopCover(id, res) {
+  const book = desktopBooks.get(id);
+  if (!book?.coverUrl) fail(404, '封面不可用。');
+  const bytes = await downloadCatalogCover(book).catch(() => fail(503, '封面下载失败。'));
+  const extension = extname(new URL(book.coverUrl).pathname).slice(1);
+  res.writeHead(200, {
+    'Content-Type': 'image/' + (extension === 'jpg' ? 'jpeg' : extension),
+    'Content-Length': bytes.length,
+    'Cache-Control': 'private, max-age=3600',
+  });
+  res.end(bytes);
+}
+
+async function readDesktopBook(id) {
+  const book = desktopBooks.get(id);
+  if (!book) fail(404, '书城目录中没有这本书，请刷新书城。');
+  if (!book.publicReadable || book.availability !== 'available') fail(409, '这本书暂时无法下载。');
+  const bytes = await downloadCatalogBook(book).catch(() => fail(503, '书籍下载或校验失败，请重试。'));
+  return { book, asset: { bytes } };
+}
 const configuredPort = Number(process.env.PORT || 12437);
 const sampleNotes = JSON.parse(await readFile(resolve(app, 'sample-notes.json'), 'utf8'));
 const sample = {
@@ -192,7 +235,7 @@ const frontendFiles = new Map(await Promise.all(
   ['index.html', 'reader.js', 'reader.css', 'reader-preferences.css', 'reader-workspace.js', 'page-workspace.js', 'reader-search.js', 'reader-profile.js', 'public-account.js', 'guest-guide.js', 'guest-guide.css', 'guest-reading.js', 'guest-model.js', 'guest-model-settings.js', 'shelf-covers.js', 'shelf.js', 'shelf.css', 'shelf-palette.css', 'catalog.js', 'catalog.css', 'app-settings.css', 'build-refresh.js', 'json-view.js', 'page-text.js', 'footnotes.js',
     'manifest.webmanifest', 'assets/icons/apple-touch-icon.png', 'assets/icons/icon-192.png', 'assets/icons/icon-512.png', 'assets/icons/whale-mark.png', 'assets/icons/favicon-whale.png',
     'assets/icons/whale-reader-outline.png', 'assets/icons/whale-reader-smile.png',
-    'personal-annotations.js', 'import-content.js', 'chat-history.js', 'chat-markdown.js',
+    'personal-annotations.js', 'import-content.js', 'chat-history.js', 'chat-markdown.js', 'online-catalog.js',
     'vendor/markdown-it/markdown-it.js',
     'document-formats.js', 'formats/epub.js', 'formats/mobi.js', 'formats/pdf.js', 'formats/docx.js',
     'vendor/pdfjs/pdf.mjs', 'vendor/pdfjs/pdf.worker.mjs',
@@ -375,9 +418,15 @@ const publicBook = book => book && {
   mediaType: book.media_type,
   storageExt: book.storage_ext,
 };
-const bookSourceFor = id => id === 'sample' ? 'sample' : catalog.get(id) ? 'catalog' : 'imported';
+const desktopCatalogMember = db.prepare("SELECT 1 FROM app_meta WHERE key = 'desktop-catalog:' || ?");
+function bookSourceFor(id) {
+  if (id === 'sample') return 'sample';
+  const fromCatalog = desktopInstall ? desktopCatalogMember.get(id) : catalog.get(id);
+  return fromCatalog ? 'catalog' : 'imported';
+}
 function publicShelfBook(book) {
-  const catalogBook = catalog.get(book.id);
+  // Desktop shelf covers come from the local EPUB, including after a restart.
+  const catalogBook = desktopInstall ? null : catalog.get(book.id);
   return {
     ...publicBook(book),
     bookSource: bookSourceFor(book.id),
@@ -1158,7 +1207,7 @@ async function addCatalogBook(id) {
     return { ...result, created: false };
   }
   const task = (async () => {
-    const loaded = await catalog.readBook(id);
+    const loaded = desktopInstall ? await readDesktopBook(id) : await catalog.readBook(id);
     if (!loaded) {
       const metadata = catalog.get(id);
       if (!metadata) fail(404, '书城目录中没有这本书。');
@@ -1186,13 +1235,16 @@ async function addCatalogBook(id) {
         const { changes } = insertBook.run(
           id,
           book.title || '未命名书籍',
-          book.authors?.join('；') || '',
+          book.authors?.join('；') || book.author || '',
           'epub',
           book.formatVersion || null,
           'application/epub+zip',
           'epub',
         );
-        if (changes) putBookSettings.run(id, 0, 0, 1);
+        if (changes) {
+          putBookSettings.run(id, 0, 0, 1);
+          if (desktopInstall) db.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('desktop-catalog:' || ?, '1')").run(id);
+        }
         db.exec('COMMIT');
         const record = getBook.get(id);
         return { book: publicShelfBook(record), created: Boolean(changes) };
@@ -1211,6 +1263,7 @@ async function addCatalogBook(id) {
 }
 
 const removeBookRelatedData = [
+  "DELETE FROM app_meta WHERE key = 'desktop-catalog:' || ?",
   'DELETE FROM note_feedback WHERE book_id = ?',
   'DELETE FROM supplement_visibility WHERE book_id = ?',
   'DELETE FROM manual_selection_analyses WHERE book_id = ?',
@@ -3376,11 +3429,14 @@ export async function handleRequest(req, res, port = configuredPort) {
     if (pathname === '/api/import-analysis' && method === 'POST') {
       return json(res, await analyzeImport(await readJson(req, 40_000)));
     }
-    if (pathname === '/api/catalog' && method === 'GET') return json(res, catalog.list());
+    if (pathname === '/api/catalog' && method === 'GET') {
+      return json(res, desktopInstall ? await listDesktopCatalog() : catalog.list());
+    }
     const catalogRoute = /^\/api\/catalog\/([a-f0-9]{64})\/(cover|file|add)$/.exec(pathname);
     if (catalogRoute) {
       const [, catalogId, action] = catalogRoute;
       if (action === 'cover' && method === 'GET') {
+        if (desktopInstall) return await serveDesktopCover(catalogId, res);
         const asset = await catalog.asset(catalogId, 'cover');
         if (!asset) fail(404, '封面不可用。');
         return await serve(res, asset.path, asset.mediaType);
@@ -3553,7 +3609,7 @@ export async function handleRequest(req, res, port = configuredPort) {
       if (action === 'supplements' && method === 'POST') return json(res, await supplements(book, await readJson(req)));
     }
     if (method === 'GET' && (pathname === '/' || pathname === '/admin/ai' || pathname === '/feedback' ||
-        /^\/(?:reader\.js|reader\.css|reader-preferences\.css|reader-workspace\.js|page-workspace\.js|reader-search\.js|reader-profile\.js|public-account\.js|guest-guide\.(?:css|js)|guest-reading\.js|chat-history\.js|chat-markdown\.js|vendor\/markdown-it\/markdown-it\.js|guest-model(?:-settings)?\.js|shelf-covers\.js|shelf\.js|shelf\.css|shelf-palette\.css|catalog\.js|catalog\.css|app-settings\.css|feedback\.(?:css|js)|build-refresh\.js|json-view\.js|page-text\.js|footnotes\.js|personal-annotations\.js|import-content\.js|document-formats\.js|formats\/(?:epub|mobi|pdf|docx)\.js|manifest\.webmanifest|assets\/icons\/[\w-]+\.(?:png|svg)|ai-admin\.(?:css|js)|vendor\/foliate\/(?:vendor\/)?[\w-]+\.js)$/.test(pathname) ||
+        /^\/(?:reader\.js|reader\.css|reader-preferences\.css|reader-workspace\.js|page-workspace\.js|reader-search\.js|reader-profile\.js|public-account\.js|online-catalog\.js|guest-guide\.(?:css|js)|guest-reading\.js|chat-history\.js|chat-markdown\.js|vendor\/markdown-it\/markdown-it\.js|guest-model(?:-settings)?\.js|shelf-covers\.js|shelf\.js|shelf\.css|shelf-palette\.css|catalog\.js|catalog\.css|app-settings\.css|feedback\.(?:css|js)|build-refresh\.js|json-view\.js|page-text\.js|footnotes\.js|personal-annotations\.js|import-content\.js|document-formats\.js|formats\/(?:epub|mobi|pdf|docx)\.js|manifest\.webmanifest|assets\/icons\/[\w-]+\.(?:png|svg)|ai-admin\.(?:css|js)|vendor\/foliate\/(?:vendor\/)?[\w-]+\.js)$/.test(pathname) ||
         /^\/vendor\/pdfjs\/(?:pdf(?:\.worker)?\.mjs|(?:cmaps|standard_fonts|wasm|iccs)\/[\w.-]+\.(?:bcmap|ttf|pfb|wasm|js|mjs|icc))$/.test(pathname))) {
       const name = pathname === '/' ? 'index.html' :
         pathname === '/admin/ai' ? 'ai-admin.html' :
