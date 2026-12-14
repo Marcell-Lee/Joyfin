@@ -10,6 +10,8 @@
 
 ## 下载安装包
 
+**墨水屏试用版**适用于允许安装 Android APK 的设备。使用独立的 `Joyfin-EInk.apk`，可与普通版并存。支持音量键翻页、正文加粗和句旁讲解。[墨水屏安装和使用](docs/installers.md#墨水屏版)
+
 | 平台 | 最新版 | 安装方式 |
 | --- | --- | --- |
 | macOS 13+ · Apple 芯片和 Intel | [下载 DMG](https://github.com/Marcell-Lee/Joyfin/releases/latest/download/Joyfin-macOS.dmg) | 打开磁盘映像，将 Joyfin 拖到「应用程序」。 |

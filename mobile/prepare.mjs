@@ -4,22 +4,29 @@ import { existsSync } from 'node:fs';
 import { copyFile, readFile, readdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
+import { installEInkActivity, prepareEInkConfig } from './eink/native.mjs';
 
 process.chdir(fileURLToPath(new URL('.', import.meta.url)));
-const platform = process.argv[2];
-if (!['android', 'ios'].includes(platform)) throw new Error('Specify android or ios.');
+const eInk = process.argv[2] === 'eink';
+const platform = eInk ? 'android' : process.argv[2];
+if (!['android', 'ios'].includes(platform)) throw new Error('Specify android, eink or ios.');
+const project = eInk ? 'eink' : '.';
+const assetsDir = eInk ? '../dist/eink' : '../dist/mobile';
 const version = process.env.JOYFIN_VERSION || JSON.parse(await readFile('../package.json')).version;
 const build = process.env.GITHUB_RUN_NUMBER || '1';
 if (!/^\d+\.\d+\.\d+$/.test(version) || !/^[1-9]\d*$/.test(build)) throw new Error('Invalid version');
-execFileSync(process.execPath, ['scripts/build-mobile.mjs'], { cwd: '..', stdio: 'inherit' });
-await copyFile('node_modules/@capacitor/core/LICENSE', '../dist/mobile/Capacitor-LICENSE.txt');
-execFileSync(process.execPath, ['node_modules/@capacitor/cli/bin/capacitor',
-  existsSync(platform) ? 'sync' : 'add', platform], { stdio: 'inherit' });
+execFileSync(process.execPath, ['scripts/build-mobile.mjs', ...(eInk ? ['--eink'] : [])], { cwd: '..', stdio: 'inherit' });
+await copyFile('node_modules/@capacitor/core/LICENSE', assetsDir + '/Capacitor-LICENSE.txt');
+if (eInk) await prepareEInkConfig(project);
+execFileSync(process.execPath, [fileURLToPath(new URL('./node_modules/@capacitor/cli/bin/capacitor', import.meta.url)),
+  existsSync(project + '/' + platform) ? 'sync' : 'add', platform], { cwd: project, stdio: 'inherit' });
 
 const icon = '../app/assets/icons/icon-512.png';
 const bg = '#ffffff';
 async function image(path, size, logo = size) {
-  const png = await sharp(icon).resize(logo).flatten({ background: bg }).png().toBuffer();
+  const source = sharp(icon).resize(logo).flatten({ background: bg });
+  if (eInk) source.greyscale();
+  const png = await source.png().toBuffer();
   await sharp({ create: { width: size, height: size, channels: 3, background: bg } })
     .composite([{ input: png }]).removeAlpha().png().toFile(path);
 }
@@ -40,9 +47,10 @@ if (platform === 'ios') {
   await replace(project, /MARKETING_VERSION = [\d.]+;/g, 'MARKETING_VERSION = ' + version + ';');
   await replace(project, /CURRENT_PROJECT_VERSION = \d+;/g, 'CURRENT_PROJECT_VERSION = ' + build + ';');
 } else {
-  const app = 'android/app/src/main';
-  await replace('android/app/build.gradle', /versionCode \d+/, 'versionCode ' + build);
-  await replace('android/app/build.gradle', /versionName "[\d.]+"/, 'versionName "' + version + '"');
+  const app = project + '/android/app/src/main';
+  if (eInk) await installEInkActivity(app);
+  await replace(project + '/android/app/build.gradle', /versionCode \d+/, 'versionCode ' + build);
+  await replace(project + '/android/app/build.gradle', /versionName "[\d.]+"/, 'versionName "' + version + '"');
   await replace(app + '/AndroidManifest.xml', /android:allowBackup="(?:true|false)"/, 'android:allowBackup="false"');
   for (const [dpi, size] of Object.entries({ mdpi: 48, hdpi: 72, xhdpi: 96, xxhdpi: 144, xxxhdpi: 192 })) {
     const base = app + '/res/mipmap-' + dpi;

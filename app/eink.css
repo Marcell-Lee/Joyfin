@@ -1,0 +1,127 @@
+/* Loaded only by the dedicated e-paper build. Prefer ink and lines to shadows. */
+html[data-eink],
+html[data-eink] body,
+html[data-eink] #reader {
+  color-scheme: light;
+  --app-canvas: #fff;
+  --app-surface: #fff;
+  --app-panel: #fff;
+  --app-control: #fff;
+  --app-ink: #000;
+  --app-muted: #333;
+  --app-line: #888;
+  --app-line-strong: #222;
+  --app-accent: #000;
+  --app-on-accent: #fff;
+  --app-accent-strong: #000;
+  --app-selected: #e5e5e5;
+  --app-hover: #eee;
+  --app-danger: #000;
+  --app-scrim: #0002;
+  --app-shadow: transparent;
+  --app-cover-ink: #000;
+  --app-cover-paper: #fff;
+  --ink: #000;
+  --green: #000;
+  --muted: #333;
+  --line: #888;
+  --paper: #fff;
+  --panel: #fff;
+  --button-focus: #000;
+  --reading-auto-mark: #000;
+  --reading-manual-mark: #000;
+  --reading-personal-mark: #000;
+  --reader-whale-smile: #000;
+  --personal-annotation: #000;
+  accent-color: #000;
+  background: #fff;
+  color: #000;
+}
+
+[data-eink] *,
+[data-eink] *::before,
+[data-eink] *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+  backdrop-filter: none !important;
+  text-shadow: none !important;
+  box-shadow: none !important;
+}
+[data-eink] dialog::backdrop { background: #0002; backdrop-filter: none; }
+[data-eink] :is(.book-cover, .catalog-cover-shell, .me-row-icon, img) { filter: grayscale(1); }
+[data-eink] .book-cover { outline: 1px solid #555; outline-offset: -1px; }
+[data-eink] .book-cover-default { background: white; color: black; }
+[data-eink] .product-nav,
+[data-eink] :is(dialog, .reader-panel, .toc, .catalog-cover-actions, .selection-tools, .personal-mark-menu) {
+  border: 1px solid #222;
+  border-radius: 6px;
+}
+[data-eink] .product-nav .nav-button { border-radius: 4px; }
+[data-eink] .product-nav .nav-button[aria-current="page"],
+[data-eink] button:enabled:active {
+  background: #000 !important;
+  color: #fff !important;
+  transform: none;
+}
+[data-eink] :focus-visible { outline: 2px solid #000; outline-offset: 2px; }
+[data-eink] #me {
+  --me-paper: #fff;
+  --me-card: #fff;
+  --me-selected: #eee;
+  --settings-field: #fff;
+  --settings-edge: #888;
+  --settings-edge-strong: #222;
+}
+[data-eink] #eink-controls { margin-bottom: 20px; }
+[data-eink] #eink-controls h4 { margin: 0 0 8px; }
+[data-eink] #eink-controls p { margin: 2px 0; font-size: 14px; line-height: 1.7; }
+[data-eink] #eink-controls label,
+[data-eink] #eink-weight-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-weight: 600;
+}
+[data-eink] :is(#eink-volume, #eink-bold) { width: 19px; height: 19px; margin: 0; }
+[data-eink] #reader-type :is(.reader-theme-list, .reader-light-control) { display: none; }
+[data-eink] #reader-type .reader-appearance-first { flex-wrap: wrap; }
+
+[data-eink] #reader:not([data-tools="visible"]) .reader-tools:not(:focus-within) {
+  opacity: 0;
+  pointer-events: none;
+}
+[data-eink] :is(#book-title, #progress, .page-turn) { color: #222; }
+[data-eink] #book-title { font-size: 13px; }
+[data-eink] #reader .note {
+  --reply-paper: #fff;
+  --reply-edge: #000;
+  border: 1px solid black;
+  border-radius: 6px;
+}
+[data-eink] #reader #fish-chat {
+  --fish-muted: #333;
+  --fish-line: #777;
+  --fish-control-edge: #555;
+  --fish-link: #000;
+  --fish-focus: #000;
+  --fish-send: #000;
+  border: 1px solid #333;
+  border-radius: 6px;
+}
+[data-eink] #fish-open[aria-busy="true"]::after,
+[data-eink] #understand-selection[data-state="loading"]::after {
+  content: "…";
+  border: 0;
+  width: auto;
+  height: auto;
+  font-weight: 700;
+}
+[data-eink] .note[aria-busy="true"] .explanation::after { display: none; }
+
+/* Keep this selector independent of :has() on older WebViews. */
+[data-eink] #reader[data-tools="visible"] :is(.reader-tools, .page-turn) {
+  opacity: 1;
+  pointer-events: auto;
+}

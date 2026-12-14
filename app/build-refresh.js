@@ -31,8 +31,11 @@ async function checkBuild() {
   }
 }
 
-if (!currentBuild) void checkBuild();
-setInterval(checkBuild, pollIntervalMs);
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') void checkBuild();
-});
+// The e-ink APK only updates when the user installs a new package.
+if (!globalThis.EASY2READ_PUBLIC_CONFIG?.eInk) {
+  if (!currentBuild) void checkBuild();
+  setInterval(checkBuild, pollIntervalMs);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') void checkBuild();
+  });
+}

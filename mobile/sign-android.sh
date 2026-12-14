@@ -14,8 +14,12 @@ else
   store="${JOYFIN_ANDROID_STORE_PATH:?Missing path to signing key}"
 fi
 mkdir -p dist/installers
-file=dist/installers/Joyfin-Android.apk
-"$tools/zipalign" -p -f 4 mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk "$temp/aligned.apk"
+case "${1:-android}" in
+  android) project=mobile/android; file=dist/installers/Joyfin-Android.apk ;;
+  eink) project=mobile/eink/android; file=dist/installers/Joyfin-EInk.apk ;;
+  *) echo "Specify android or eink" >&2; exit 1 ;;
+esac
+"$tools/zipalign" -p -f 4 "$project/app/build/outputs/apk/release/app-release-unsigned.apk" "$temp/aligned.apk"
 "$tools/apksigner" sign --ks "$store" --ks-key-alias joyfin \
   --ks-pass env:JOYFIN_ANDROID_STORE_PASSWORD --out "$file" "$temp/aligned.apk"
 "$tools/apksigner" verify --verbose --print-certs "$file"

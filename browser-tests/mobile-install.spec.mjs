@@ -159,13 +159,13 @@ for (const harmonyOS of [false, true]) test((harmonyOS ? '鸿蒙' : 'Capacitor')
   }
 });
 
-for (const harmonyOS of [false, true]) test((harmonyOS ? '鸿蒙' : 'Capacitor') +
+for (const [name, harmonyOS, eInk] of [['鸿蒙', true, false], ['Capacitor', false, false], ['墨水屏', false, true]]) test(name +
   '书城重试，下载后离线重开', async ({ page }) => {
   const dir = await mkdtemp(join(tmpdir(), 'joyfin-store-'));
   const outputDir = join(dir, 'mobile');
   let server;
   try {
-    await buildMobile({ harmonyOS, outputDir, allowExternalOutput: true });
+    await buildMobile({ harmonyOS, eInk, outputDir, allowExternalOutput: true });
     server = await servePublicBuild(outputDir);
     const epub = await readFile('app/sample.epub');
     const id = createHash('sha256').update(epub).digest('hex');
@@ -205,6 +205,67 @@ for (const harmonyOS of [false, true]) test((harmonyOS ? '鸿蒙' : 'Capacitor')
     await page.getByRole('button', { name: /^在线书籍/ }).first().click();
     await expect(page.locator('foliate-view')).toBeAttached();
     expect([lists, downloads]).toEqual([2, 2]);
+  } finally {
+    await server?.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+test('墨水屏平板上设置按键、个人模型、正文加粗和翻页', async ({ page }) => {
+  const dir = await mkdtemp(join(tmpdir(), 'joyfin-ink-'));
+  const outputDir = join(dir, 'ink');
+  let server;
+  try {
+    await buildMobile({ eInk: true, outputDir, allowExternalOutput: true });
+    server = await servePublicBuild(outputDir);
+    await page.setViewportSize({ width: 824, height: 1100 });
+    await page.addInitScript(() => {
+      delete String.prototype.toWellFormed;
+      delete Crypto.prototype.randomUUID;
+      delete Object.groupBy;
+      delete URL.parse;
+      window.Capacitor = { Plugins: { CapacitorHttp: { request: async () => ({
+        status: 200, data: { choices: [{ message: { content: 'OK' } }] },
+      }) } } };
+    });
+    await page.goto(server.address);
+    const turn = direction => page.evaluate(value => window.joyfinVolumePage(value), direction);
+    await page.click('#nav-me');
+    await page.click('#me-settings');
+    await expect(page.locator('#eink-volume')).toBeChecked();
+    await page.uncheck('#eink-volume');
+    await page.reload();
+    await page.click('#nav-me');
+    await page.click('#me-settings');
+    await expect(page.locator('#eink-volume')).not.toBeChecked();
+    await page.check('#eink-volume');
+    await page.click('#me-guest-ai');
+    await page.fill('#guest-model-key', 'fake-test');
+    await page.click('#guest-model-test');
+    await expect(page.locator('#guest-model-status')).toContainText('连接成功');
+    await page.click('#guest-model-save');
+    await expect(page.locator('#guest-model-status')).toContainText('已保存');
+    await page.click('#close-me');
+    await page.click('#shelf-import-toggle');
+    const chooser = page.waitForEvent('filechooser');
+    await page.click('#shelf-import-file');
+    await (await chooser).setFiles({ name: '翻页.txt', mimeType: 'text/plain',
+      buffer: Buffer.from('沿着溪水向前走，便能看到河边的老屋。\n\n'.repeat(150)) });
+    await page.click('#confirm-import');
+    await expect(page.locator('#progress')).toContainText('%');
+    await page.click('#reader-appearance');
+    expect(await turn('next')).toBe(false);
+    await page.check('#eink-bold');
+    await page.click('#reader-appearance');
+    await expect.poll(() => page.locator('foliate-view').evaluate(view => {
+      const doc = view.renderer.getContents()[0].doc;
+      return doc.defaultView.getComputedStyle(doc.querySelector('p')).fontWeight;
+    })).toBe('700');
+    const progress = page.locator('#progress');
+    const start = await progress.textContent();
+    expect(await turn('next')).toBe(true);
+    await expect(progress).not.toHaveText(start);
+    expect(await turn('prev')).toBe(true);
+    await expect(progress).toHaveText(start);
   } finally {
     await server?.close();
     await rm(dir, { recursive: true, force: true });

@@ -86,6 +86,9 @@ const clientBuild = document.querySelector('meta[name="easy2read-build"]')?.cont
 const publicConfig = publicPreviewConfig();
 const guestReading = Boolean(publicConfig?.guestReading);
 const mobileInstall = Boolean(publicConfig?.mobileInstall);
+const eInk = publicConfig?.eInk === true;
+const volumeKeys = $('eink-volume');
+const boldText = $('eink-bold');
 let publicGenerationAuthorized = false;
 let guestProgressError = '';
 if (publicConfig) document.documentElement.dataset.appMode = 'public-preview';
@@ -148,6 +151,14 @@ let fontCategory = localStorage.getItem('reader-font-category') || fontFamily;
 let installedReaderFonts;
 let paperTheme = getReaderChoice('reader-paper', Object.keys(readerPaper), 'original');
 let appearanceMode = initialAppearanceMode();
+if (eInk) {
+  appearanceMode = 'day';
+  paperTheme = 'original';
+  readerPaper.original.day = {
+    paper: '#fff', ink: '#000', workspace: '#fff', chat: '#fff',
+    reply: '#fff', question: '#eee', input: '#fff',
+  };
+}
 
 function initialAppearanceMode() {
   const app = localStorage.getItem(appearanceStorage);
@@ -209,7 +220,7 @@ let chatFont = localStorage.getItem('fish-font-size');
 if (!chatFontSizes.includes(chatFont)) chatFont = '16';
 const fishDisplayModes = ['chat', 'bubble', 'hidden'];
 let fishDisplayMode = localStorage.getItem('fish-display-mode');
-if (!fishDisplayModes.includes(fishDisplayMode)) fishDisplayMode = 'chat';
+if (!fishDisplayModes.includes(fishDisplayMode)) fishDisplayMode = eInk ? 'bubble' : 'chat';
 let fishDisplayMenuTrigger;
 
 function syncFishButtonState() {
@@ -2101,7 +2112,7 @@ function closeNote(animate = false) {
   if (animate) previousFocus?.focus({ preventScroll: true });
   note.inert = true;
   const finish = () => { note.hidden = true; };
-  if (animate && !reduceMotion.matches) closingTimer = setTimeout(finish, 290);
+  if (animate && !eInk && !reduceMotion.matches) closingTimer = setTimeout(finish, 290);
   else finish();
   scheduleToolsHide();
 }
@@ -3544,6 +3555,7 @@ function setToolPanel(panel) {
 
 function scheduleToolsHide() {
   clearTimeout(toolsTimer);
+  if (eInk) return;
   if (readerPage.hidden || readerPage.dataset.tools !== 'visible' ||
       pointerAtTop || openNoteCfi || modelSettings.open ||
       toolPanels.some(([, panel]) => !panel.hidden) ||
@@ -3555,6 +3567,11 @@ function revealTools() {
   if (readerPage.hidden) return;
   readerPage.dataset.tools = 'visible';
   scheduleToolsHide();
+}
+
+function tapReadingSpace() {
+  if (eInk && readerPage.dataset.tools === 'visible') delete readerPage.dataset.tools;
+  else revealTools();
 }
 
 function isBlankBookClick(doc, x, y) {
@@ -3614,7 +3631,7 @@ function applyLayout(session, updateStyles = false) {
     view.renderer.setAttribute('max-column-count', String(columns));
     view.renderer.toggleAttribute('reader-spread', columns === 2);
     view.renderer.setAttribute('reader-page-numbers', '');
-    if (columns === 1) view.renderer.setAttribute('flow', 'scrolled');
+    if (columns === 1 && !eInk) view.renderer.setAttribute('flow', 'scrolled');
     else view.renderer.removeAttribute('flow');
   }
   const margin = spacing['reader-page-margin'];
@@ -3656,6 +3673,13 @@ function applyStyles(view) {
       font-size: ${font}px !important; line-height: ${cjk ? lineHeight : lineHeight - .2} !important;
       letter-spacing: ${letterSpacing}; }
     body :is(p, li, blockquote) { color: inherit !important; font-size: inherit !important; line-height: inherit !important; letter-spacing: inherit !important; ${fontOverride} }
+    ${eInk ? `
+      html { scroll-behavior: auto !important; }
+      * { animation: none !important; transition: none !important; text-shadow: none !important; }
+      body :is(p, li, blockquote, h1, h2, h3, span) { color: #000 !important; }
+      ${boldText.checked ? 'body, body :is(p, li, blockquote, span) { font-weight: 700 !important; }' : ''}
+      img, video, svg { filter: grayscale(1); }
+    ` : ''}
     :is(section[epub\\:type~="chapter"], body[epub\\:type~="chapter"]) > :is(h1, h2):first-child,
     body > :is(h1, h2):first-child { margin-block: 1.6em 1.25em; break-after: avoid; }
     a { color: ${scheme === 'night' ? '#a9d6bd' : token('--green')}; }
@@ -5201,7 +5225,7 @@ async function openBook(record, parsed, {
           closePersonalMarkMenu();
           if (openNoteCfi) closeNote(true);
           else if (!toolPanels.every(([, panel]) => panel.hidden)) setToolPanel(null);
-          else if (isBlankBookClick(doc, event.clientX, event.clientY)) revealTools();
+          else if (isBlankBookClick(doc, event.clientX, event.clientY)) tapReadingSpace();
         }, 0);
       }, true);
     });
@@ -5414,6 +5438,19 @@ function canGestureTurn(session) {
     toolPanels.every(([, panel]) => panel.hidden);
 }
 
+function volumePage(direction, repeat = false) {
+  if (!volumeKeys.checked || !['prev', 'next'].includes(direction) || readerPage.hidden ||
+      !canGestureTurn(active) || !$('fish-display-menu').hidden || !$('reader-ai-setup').hidden ||
+      document.querySelector('dialog[open], input:focus, textarea:focus, select:focus, [contenteditable]:focus')) {
+    return false;
+  }
+  if (!repeat) {
+    if (active.navigateBusy) active.pendingWheelTurn = direction === 'next';
+    else turn(direction === 'next');
+  }
+  return true;
+}
+
 function turnAcross(session, right) {
   turn(right !== (session.book.dir === 'rtl'));
 }
@@ -5558,6 +5595,7 @@ function syncReaderPreferences() {
   $('smaller').disabled = fixed || font === 15;
   $('larger').disabled = fixed || font === 32;
   $('reader-font-value').value = String(font);
+  if (eInk) boldText.disabled = fixed;
   $('fish-font-size').value = chatFont;
   readerPage.style.setProperty('--fish-message-size', chatFont + 'px');
   for (const key of Object.keys(readerSpacing)) {
@@ -5740,9 +5778,9 @@ let meModelSummaryRevision = 0;
 function syncApplicationAppearance() {
   const scheme = appearanceMode === 'night' ? 'dark' : 'light';
   document.body.dataset.appScheme = scheme;
-  document.querySelector('meta[name="theme-color"]').content = scheme === 'dark' ? '#181b17' : '#355747';
+  document.querySelector('meta[name="theme-color"]').content = eInk ? '#ffffff' : scheme === 'dark' ? '#181b17' : '#355747';
   for (const input of $('app-appearance').querySelectorAll('input')) input.checked = input.value === appearanceMode;
-  $('me-application-summary').textContent = [appearanceLabels[appearanceMode], meModelLabel].filter(Boolean).join(' · ');
+  $('me-application-summary').textContent = [eInk ? '墨水屏' : appearanceLabels[appearanceMode], meModelLabel].filter(Boolean).join(' · ');
 }
 
 function renderMeModelSummary(settings) {
@@ -5838,10 +5876,10 @@ function openMe(view = 'overview', { preferPersonal = false } = {}) {
     void loadReaderProfileSettings();
     void loadMeModelSummary();
   } else {
-    const label = guestModelSettings ? '外观与伴读' : '界面外观';
+    const label = eInk ? '墨水屏与伴读' : guestModelSettings ? '外观与伴读' : '界面外观';
     $('me-settings').querySelector('strong').textContent = label;
     $('app-settings-title').textContent = label;
-    $('app-settings-title').nextElementSibling.textContent = guestModelSettings
+    $('app-settings-title').nextElementSibling.textContent = eInk ? '设置翻页按键、个人模型和自动洞察。' : guestModelSettings
       ? '调整当前设备的外观、模型和自动洞察。' : '调整当前设备上的显示外观。';
   }
   syncApplicationAppearance();
@@ -6317,6 +6355,19 @@ $('pdf-page-form').onsubmit = event => {
   setToolPanel(null);
   void navigate(session, () => session.view.goTo(index));
 };
+if (eInk) {
+  $('eink-controls').hidden = false;
+  $('eink-weight-control').hidden = false;
+  $('app-appearance').hidden = true;
+  volumeKeys.checked = localStorage.getItem('eink-volume') !== 'false';
+  volumeKeys.onchange = () => localStorage.setItem('eink-volume', String(volumeKeys.checked));
+  window.joyfinVolumePage = volumePage;
+  boldText.checked = localStorage.getItem('eink-bold') === 'true';
+  boldText.onchange = () => {
+    localStorage.setItem('eink-bold', String(boldText.checked));
+    reflowReaderPreferences();
+  };
+}
 $('reader-light-mode').onchange = event => setAppearanceMode(event.target.value);
 for (const button of $('reader-type').querySelectorAll('[data-reader-theme]')) {
   button.onclick = () => {
@@ -6404,10 +6455,10 @@ stage.addEventListener('click', event => {
   if (note.contains(event.target)) return;
   if (openNoteCfi) closeNote(true);
   else if (toolPanels.some(([, panel]) => !panel.hidden)) setToolPanel(null);
-  else revealTools();
+  else tapReadingSpace();
 });
 function moveOverReader(event, x = event.clientX, y = event.clientY) {
-  if (event.pointerType !== 'mouse') return;
+  if (eInk || event.pointerType !== 'mouse') return;
   const box = bookWindow.getBoundingClientRect();
   const atSide = x >= box.left && x <= box.right && Math.min(x - box.left, box.right - x) <= 48;
   if (atSide) revealTools();

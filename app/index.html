@@ -188,6 +188,7 @@
             <output id="reader-font-value" aria-live="polite"></output>
             <button id="larger" type="button" aria-label="放大正文"><span aria-hidden="true">A ＋</span></button>
           </div>
+          <label id="eink-weight-control" hidden><input id="eink-bold" type="checkbox">正文加粗</label>
           <label class="reader-light-control">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <g class="reader-light-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
@@ -605,6 +606,11 @@
           <h3 id="app-settings-title" class="me-view-title" tabindex="-1">外观与模型</h3>
           <p>调整显示外观与 AI 连接。</p>
         </header>
+        <section id="eink-controls" hidden>
+          <h4>墨水屏阅读</h4>
+          <label><input id="eink-volume" type="checkbox" checked>音量键翻页</label>
+          <p>阅读时按音量减翻到下一页，音量加返回上一页。轻点正文空白处可显示或收起工具栏。</p>
+        </section>
         <fieldset class="me-appearance" id="app-appearance">
           <legend>界面外观</legend>
           <div>

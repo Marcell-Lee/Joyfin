@@ -37,6 +37,7 @@ jobs:
           - { platform: macOS, os: macos-15, file: Joyfin-macOS.dmg }
           - { platform: Windows, os: windows-latest, file: Joyfin-Windows.exe }
           - { platform: Android, os: ubuntu-24.04, file: Joyfin-Android.apk }
+          - { platform: EInk, os: ubuntu-24.04, file: Joyfin-EInk.apk }
           - { platform: HarmonyOS, os: ubuntu-24.04, file: Joyfin-HarmonyOS-unsigned.hap }
           - { platform: iOS, os: macos-26, file: Joyfin-iOS-unsigned.ipa }
     runs-on: ${{ matrix.os }}
@@ -53,7 +54,7 @@ jobs:
           npm run build --prefix desktop
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-      - if: matrix.platform == 'Android' || matrix.platform == 'iOS'
+      - if: matrix.platform == 'Android' || matrix.platform == 'EInk' || matrix.platform == 'iOS'
         run: npm ci --prefix mobile
       - if: matrix.platform == 'iOS'
         run: |
@@ -61,21 +62,26 @@ jobs:
           npx playwright install webkit
           npx playwright test --config=playwright.mobile.config.mjs
           bash mobile/build-ios.sh
-      - if: matrix.platform == 'Android' || matrix.platform == 'HarmonyOS'
+      - if: matrix.platform == 'Android' || matrix.platform == 'EInk' || matrix.platform == 'HarmonyOS'
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: ${{ matrix.platform == 'HarmonyOS' && '17' || '21' }}
-      - if: matrix.platform == 'Android'
+      - if: matrix.platform == 'Android' || matrix.platform == 'EInk'
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-      - if: matrix.platform == 'Android'
+      - if: matrix.platform == 'Android' || matrix.platform == 'EInk'
         run: |
           sdkmanager "platforms;android-36" "build-tools;36.0.0"
-          node mobile/prepare.mjs android
-          cd mobile/android
+          if [[ "${{ matrix.platform }}" == EInk ]]; then
+            npm run build:eink
+            cd mobile/eink/android
+          else
+            node mobile/prepare.mjs android
+            cd mobile/android
+          fi
           ./gradlew --no-daemon assembleRelease
-      - if: matrix.platform == 'Android'
-        run: bash mobile/sign-android.sh
+      - if: matrix.platform == 'Android' || matrix.platform == 'EInk'
+        run: bash mobile/sign-android.sh ${{ matrix.platform == 'EInk' && 'eink' || 'android' }}
         env:
           JOYFIN_ANDROID_KEYSTORE: ${{ secrets.JOYFIN_ANDROID_KEYSTORE }}
           JOYFIN_ANDROID_STORE_PASSWORD: ${{ secrets.JOYFIN_ANDROID_STORE_PASSWORD }}
@@ -111,10 +117,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          files=(Joyfin-macOS.dmg Joyfin-Windows.exe Joyfin-Android.apk Joyfin-iOS-unsigned.ipa Joyfin-HarmonyOS-unsigned.hap)
+          files=(Joyfin-macOS.dmg Joyfin-Windows.exe Joyfin-Android.apk Joyfin-EInk.apk Joyfin-iOS-unsigned.ipa Joyfin-HarmonyOS-unsigned.hap)
           for file in "${files[@]}"; do test -s "$file"; done
           sha256sum "${files[@]}" > SHA256SUMS
           test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
           gh release create "v$JOYFIN_VERSION" "${files[@]}" SHA256SUMS \
             --target "$GITHUB_SHA" --latest --title "鱼悦读 Joyfin v$JOYFIN_VERSION" \
-            --notes "macOS、Windows x64、Android、iOS 和 HarmonyOS。鸿蒙手机和电脑共用 HAP，真机需华为签名及匹配的 Profile。iOS IPA 需自行签名。桌面包未做 Apple 公证或 Windows 发布者认证。样书可离线阅读，新生成的解读只使用你自己的 API Key。详见 [使用说明](https://github.com/$GH_REPO/blob/$GITHUB_SHA/README.md)。"
+            --notes "macOS、Windows x64、Android、墨水屏 APK、iOS 和 HarmonyOS。鸿蒙手机和电脑共用 HAP，真机需华为签名及匹配的 Profile。iOS IPA 需自行签名。桌面包未做 Apple 公证或 Windows 发布者认证。样书可离线阅读，新生成的解读只使用你自己的 API Key。详见 [使用说明](https://github.com/$GH_REPO/blob/$GITHUB_SHA/README.md)。"

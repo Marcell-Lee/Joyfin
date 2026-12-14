@@ -167,7 +167,7 @@ function publicManifest(source) {
   return JSON.stringify(manifest, null, 2) + '\n';
 }
 
-function configSource(buildId, { hostedApi = false, guestBook, guestInsightsUrl, mobileInstall, harmonyOS } = {}) {
+function configSource(buildId, { hostedApi = false, guestBook, guestInsightsUrl, mobileInstall, harmonyOS, eInk } = {}) {
   return `window.EASY2READ_PUBLIC_CONFIG = Object.freeze({
   mode: 'public-preview',
   buildId: ${JSON.stringify(buildId)},
@@ -178,7 +178,7 @@ function configSource(buildId, { hostedApi = false, guestBook, guestInsightsUrl,
   sampleNotesUrl: './sample-notes.json',
   guestInsightsUrl: ${JSON.stringify(guestInsightsUrl ?? null)},
   generationUrl: ${hostedApi ? "'/api/insights/generate'" : 'null'},
-  ${harmonyOS ? 'harmonyOS: true, ' : ''}${mobileInstall ? 'mobileInstall: true, guestReading: true,' : guestBook ? `guestReading: true,
+  ${eInk ? 'eInk: true, ' : ''}${harmonyOS ? 'harmonyOS: true, ' : ''}${mobileInstall ? 'mobileInstall: true, guestReading: true,' : guestBook ? `guestReading: true,
   bookId: ${JSON.stringify(guestBook.id)},
   bookUrl: ${JSON.stringify(guestBook.fileUrl)},
   legacyBookUrl: './api/legacy-book.json',
@@ -514,6 +514,7 @@ export async function buildPublic({
   allowExternalOutput = false,
   mobileInstall = false,
   harmonyOS = false,
+  eInk = false,
   hostedApi = process.env.EASY2READ_PUBLIC_HOSTED === '1',
   guestReading = process.env.EASY2READ_PUBLIC_GUEST === '1',
   guestInsightsPath = process.env.EASY2READ_PUBLIC_INSIGHTS,
@@ -533,6 +534,7 @@ export async function buildPublic({
     .filter(item => Number.isInteger(item?.rank) && item.rank > 0)
     .map(item => [item.id, item.rank]));
   validateCatalogCounts(sourceIndex);
+  if (eInk && (!mobileInstall || harmonyOS)) throw new Error('E-Ink requires the Android install.');
   if (harmonyOS && !mobileInstall) throw new Error('HarmonyOS requires a personal-only install.');
   if (mobileInstall && (sourceIndex.books.length || hostedApi || guestReading || guestInsightsPath)) {
     throw new Error('Mobile installs require the offline sample without a catalog or hosted service.');
@@ -562,7 +564,7 @@ export async function buildPublic({
   const guestAssets = guestReading ? await guestBookAssets(index, assetsRoot) : null;
   const guestInsights = guestAssets && guestInsightsPath
     ? await guestInsightAssets(guestInsightsPath, guestAssets.trustedSource) : null;
-  const configOptions = { harmonyOS, mobileInstall, hostedApi, guestBook: guestAssets?.record, guestInsightsUrl: guestInsights?.summary.url };
+  const configOptions = { eInk, harmonyOS, mobileInstall, hostedApi, guestBook: guestAssets?.record, guestInsightsUrl: guestInsights?.summary.url };
   const catalog = publicCatalog(index, './covers', popularity, guestReading);
   if (guestInsights) {
     const book = guestAssets.record;
@@ -583,8 +585,15 @@ export async function buildPublic({
 
   const html = await readFile(resolve(appDir, 'index.html'), 'utf8');
   const sample = await readFile(resolve(appDir, 'sample.epub'));
-  const publicIndexSource = publicHtml(html, { hostedApi, guestReading: guestReading || mobileInstall, hasCatalog: index.books.length > 0 })
+  let publicIndexSource = publicHtml(html, { hostedApi, guestReading: guestReading || mobileInstall, hasCatalog: index.books.length > 0 })
     .replace('</head>', '  <link rel="stylesheet" href="./public-mode.css">\n</head>');
+  if (eInk) {
+    await cp(resolve(resolvedRoot, 'mobile/eink/compat.js'), resolve(resolvedOutput, 'eink-compat.js'));
+    publicIndexSource = publicIndexSource.replace('<html ', '<html data-eink ')
+      .replace('<head>', '<head>\n  <script src="./eink-compat.js"></script>')
+      .replace('name="theme-color" content="#181b17"', 'name="theme-color" content="#ffffff"')
+      .replace('</head>', '  <link rel="stylesheet" href="./eink.css">\n</head>');
+  }
   const adapterSource = fetchAdapterSource(guestReading || mobileInstall);
   const modeCss = publicModeCss();
   const buildId = checksum(Buffer.from([
@@ -650,6 +659,7 @@ export async function buildPublic({
     mode: 'public-preview',
     hostedApi,
     ...(mobileInstall && { mobileInstall: true }),
+    ...(eInk && { eInk: true }),
     ...(guestAssets && { guestReading: true, publicBookId: guestAssets.record.id }),
     ...(guestInsights && { guestInsights: guestInsights.summary }),
     buildId,

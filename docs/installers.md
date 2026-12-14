@@ -10,7 +10,7 @@ Windows、macOS、Android、iOS 和鸿蒙的安装版在首次进入书城时读
 
 在 [全平台安装包](https://github.com/Marcell-Lee/Joyfin/actions/workflows/installers.yml) 选择 **Run workflow** 和 `main`。也可在已登录、有仓库写权限的 GitHub CLI 环境运行 `npm run build:installers`。两种入口都构建 GitHub 上的 main，本地未推送的更改不会参与。GitHub 会分配对应的 Windows、macOS 和 Linux 环境，不要求本机同时安装三套工具。
 
-每次运行分配一个 `0.1.运行编号` 版本。五个平台并行打包，只有验证和所有构建都通过、main 仍是本次提交，才发布带 SHA256SUMS 的 Release。只做测试时，在网页取消发布选项，然后到该次运行的 Artifacts 取包。失败时查看对应任务的日志，之前的最新版保持不变。
+每次运行分配一个 `0.1.运行编号` 版本。五个平台和独立墨水屏版并行打包，只有验证和所有构建都通过、main 仍是本次提交，才发布带 SHA256SUMS 的 Release。只做测试时，在网页取消发布选项，然后到该次运行的 Artifacts 取包。失败时查看对应任务的日志，之前的最新版保持不变。
 
 安装包只带《读懂一句话》。构建不需要模型密钥，不要把模型凭据填入仓库、工作流或签名配置。个人阅读记录不会自动同步。手机使用应用内的本地存储，卸载可能丢失数据。macOS 和 Windows 的数据目录位于 macOS 的 `~/Library/Application Support/Joyfin` 或 Windows 的 `%APPDATA%\Joyfin`。密钥保存在本机，桌面版使用 SQLite，手机和鸿蒙电脑使用 WebView 的本地存储。它们没有额外的密钥保险库保护。
 
@@ -38,6 +38,23 @@ node mobile/prepare.mjs android
 Fork 后首次发布需自行生成应用签名密钥。将 PKCS#12 密钥库保存在仓库外，别名用 `joyfin`，密钥与库使用同一个密码。妥善备份，更新安装时需要相同的签名。将密钥库的单行 Base64 和密码分别保存为仓库的 Actions secrets `JOYFIN_ANDROID_KEYSTORE` 和 `JOYFIN_ANDROID_STORE_PASSWORD`。这两项只在 APK 签名步骤读取。Fork 后还要将 README 的下载链接改成自己的仓库。
 
 本地签名时，将 `JOYFIN_ANDROID_STORE_PATH` 指向密钥库文件，通过环境传入 `JOYFIN_ANDROID_STORE_PASSWORD`，再运行 `bash mobile/sign-android.sh`。脚本会校验签名并输出 `dist/installers/Joyfin-Android.apk`。
+
+## 墨水屏版
+
+使用支持 APK 的设备打开 `Joyfin-EInk.apk`，安装后点「鱼悦读墨水屏」。它与普通版的书架、批注、进度和密钥相互独立。首次试用可以离线打开《读懂一句话》。此版本没有在 MatePad Paper 真机上验收。
+
+- 轻点阅读空白处显示或隐藏工具栏，点 Aa 可以加粗正文。点虚线默认在句旁显示讲解。
+- 音量减翻下一页，音量加翻上一页。在「我的 → 墨水屏与伴读」可关闭，也可以设置个人模型。若系统拦截实体键，请使用滑动翻页。
+- 系统负责屏幕刷新。应用减少动画和轮询，无法保证消除残影。
+
+构建环境与 Android 一节相同。另需安装 Gradle 所选的 Android Build Tools，签名仍用仓库外的密钥。
+
+```sh
+npm ci --prefix mobile
+npm run build:eink
+(cd mobile/eink/android && ./gradlew --no-daemon assembleRelease)
+bash mobile/sign-android.sh eink
+```
 
 ## iPhone 和 iPad
 

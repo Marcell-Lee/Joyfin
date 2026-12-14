@@ -17,6 +17,7 @@
     "precompute:insights": "node scripts/precompute-insights.mjs",
     "verify": "node scripts/verify.mjs",
     "build:installers": "gh workflow run installers.yml --ref main -f publish=true",
+    "build:eink": "node mobile/prepare.mjs eink",
     "build:mobile": "node scripts/build-mobile.mjs",
     "prepare:harmony": "node harmony/prepare.mjs",
     "build:harmony": "bash harmony/build.sh"

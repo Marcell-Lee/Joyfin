@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { prepareEInkConfig, installEInkActivity } from '../mobile/eink/native.mjs';
+
+test('the E-Ink project has separate storage, white startup and no changes to the standard app', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'joyfin-eink-native-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const base = JSON.parse(await readFile(new URL('../mobile/capacitor.config.json', import.meta.url)));
+  const project = join(root, 'eink');
+  await mkdir(project);
+  await prepareEInkConfig(project);
+  const config = JSON.parse(await readFile(join(project, 'capacitor.config.json')));
+  assert.equal(config.appId, base.appId + '.eink');
+  assert.equal(config.appName, '鱼悦读墨水屏');
+  assert.equal(config.webDir, '../../dist/eink');
+  assert.equal(config.backgroundColor, '#ffffff');
+  assert.deepEqual(config.android, base.android);
+  assert.deepEqual(config.plugins, base.plugins);
+  const app = join(project, 'android/app/src/main');
+  const java = join(app, 'java', ...config.appId.split('.'));
+  await mkdir(java, { recursive: true });
+  await mkdir(join(app, 'res/values'), { recursive: true });
+  const styles = join(app, 'res/values/styles.xml');
+  await writeFile(styles, '<style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">\n' +
+    '<item name="android:background">@drawable/splash</item>\n</style>');
+  await installEInkActivity(app);
+  await installEInkActivity(app);
+  const theme = await readFile(styles, 'utf8');
+  assert.equal(theme.match(/windowSplashScreenBackground/g)?.length, 1);
+  assert.match(theme, /@android:color\/white/);
+  const activity = await readFile(join(java, 'MainActivity.java'), 'utf8');
+  assert.ok(activity.includes('package ' + config.appId + ';'));
+  assert.match(activity, /KEYCODE_VOLUME_DOWN/);
+  assert.match(activity, /KEYCODE_VOLUME_UP/);
+  assert.match(activity, /#book=/);
+  assert.match(activity, /joyfinVolumePage/);
+  assert.match(activity, /super\.dispatchKeyEvent/);
+  assert.match(activity, /adjustSuggestedStreamVolume/);
+});
