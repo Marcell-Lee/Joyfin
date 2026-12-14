@@ -35,6 +35,8 @@ if (platform === 'ios') {
   await image(assets + '/Splash.imageset/splash-2732x2732.png', 2732, 320);
   for (const i of [1, 2]) await image(assets + '/Splash.imageset/splash-2732x2732-' + i + '.png', 2732, 320);
   const project = 'ios/App/App.xcodeproj/project.pbxproj';
+  // The reader uses URL.parse and regular-expression lookbehind in WKWebView.
+  await replace(project, /IPHONEOS_DEPLOYMENT_TARGET = [\d.]+;/g, 'IPHONEOS_DEPLOYMENT_TARGET = 18.0;');
   await replace(project, /MARKETING_VERSION = [\d.]+;/g, 'MARKETING_VERSION = ' + version + ';');
   await replace(project, /CURRENT_PROJECT_VERSION = \d+;/g, 'CURRENT_PROJECT_VERSION = ' + build + ';');
 } else {

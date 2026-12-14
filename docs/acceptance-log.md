@@ -64,3 +64,4 @@
 - 安装版专项检查覆盖连接错误和重试、保存、再开、移除、无密钥不发请求、样书和导入文档。Chromium 桌面与手机 2/2，桌面隔离和模型 API 19/19，相关移动端与模拟 DOM 39/39，隔离服务 HTTP 40/40。测试只使用假密钥。
 - 本机打包测试已启动双架构 macOS 应用，确认虚线显示、重启读取设置、无应用会话的外部请求被拒绝。iOS 真机目标编译与未签名 IPA 结构验证通过。工作流用 actionlint 检查。独立审查对初版没有发现发布阻塞。
 - 样书 GIF 用真实 Chromium 操作生成，约 9 秒，复现见 scripts/record-demo.mjs。书架使用临时阅读库。证据在 artifacts/desktop、artifacts/mobile-qa 和 artifacts/installers。
+- 第一轮 GitHub 构建（49206971650）Node 447/447，公开包 250 个文件且仅内置样书，检查通过。Windows、macOS、iOS 均完成，Android 构建机找不到 sdkmanager，发布任务按预期跳过。修正为明确准备 Android SDK 工具，按独立审查建议改用 Xcode 26 环境及 iOS 18 最低版本，核对生成工程与工作流语法。

@@ -12,10 +12,10 @@
 
 | 平台 | 最新版 | 安装方式 |
 | --- | --- | --- |
-| macOS · Apple 芯片和 Intel | [下载 DMG](https://github.com/Marcell-Lee/Joyfin/releases/latest/download/Joyfin-macOS.dmg) | 打开磁盘映像，将 Joyfin 拖到「应用程序」。 |
+| macOS 13+ · Apple 芯片和 Intel | [下载 DMG](https://github.com/Marcell-Lee/Joyfin/releases/latest/download/Joyfin-macOS.dmg) | 打开磁盘映像，将 Joyfin 拖到「应用程序」。 |
 | Windows · x64 | [下载 EXE](https://github.com/Marcell-Lee/Joyfin/releases/latest/download/Joyfin-Windows.exe) | 双击安装到当前用户。 |
 | Android | [下载 APK](https://github.com/Marcell-Lee/Joyfin/releases/latest/download/Joyfin-Android.apk) | 在手机上打开已签名的安装包。请保持系统 WebView 为新版。 |
-| iPhone / iPad | [下载未签名 IPA](https://github.com/Marcell-Lee/Joyfin/releases/latest/download/Joyfin-iOS-unsigned.ipa) | 需要自行签名，无法直接点开安装。可用 Mac 按[真机安装说明](docs/installers.md#iphone-和-ipad)操作。 |
+| iOS / iPadOS 18+ | [下载未签名 IPA](https://github.com/Marcell-Lee/Joyfin/releases/latest/download/Joyfin-iOS-unsigned.ipa) | 需要自行签名，无法直接点开安装。可用 Mac 按[真机安装说明](docs/installers.md#iphone-和-ipad)操作。 |
 
 桌面版尚未做 Apple 公证或 Windows 发布者认证，系统可能提示无法验证开发者。请确认下载来源并核对 [SHA-256 校验值](https://github.com/Marcell-Lee/Joyfin/releases/latest/download/SHA256SUMS)。[查看所有版本](https://github.com/Marcell-Lee/Joyfin/releases)
 
