@@ -68,3 +68,9 @@
 - 第二轮（49207268687）v0.1.2 四端和发布任务全部通过。按 README 下载四个文件，SHA-256 全部匹配，DMG 自检通过，APK v2/v3 签名验证通过，IPA 压缩结构完整，最低系统版本 18.0。两个移动包均关闭托管 API 且没有生成地址。
 - 附加 WebKit 回归复现临时 IndexedDB 写入 Blob 会中止事务。安装版改存 ArrayBuffer，读取时兼容原有 Blob。WebKit 手机流程修复前导入报错，修复后通过，复核无阻塞。iOS 构建新增同一测试。复现记录在 artifacts/installers/webkit-before.md、webkit-after.log。iOS 模拟器启动时系统迁移未完成，未做原生交互验收。
 - 修订版回归通过。Node 447/447（接口和模拟 DOM），Chromium 桌面与手机 40/40，独立移动 WebKit 1/1，本机 HTTP 40/40，静态包 250 文件与公开检查均正常。证据在 artifacts/verify/2026-12-14T03-46-53.231Z-OeCLqY/ 及 artifacts/installers/。
+
+## 鸿蒙手机与电脑共用未签名 HAP
+
+- Stage 工程声明 phone 和 2in1，使用 ArkWeb 读取包内资源，系统文件选择器负责导入。仅申请联网权限。发布流程检查设备类型、权限、版本、编译模块、离线文件和样书，禁用作者的托管服务。
+- 接口和模拟 DOM 等 Node 测试 449/449，桌面及手机 Chromium 42/42，移动 WebKit 2/2，隔离服务 HTTP 40/40，公开构建 250 个文件及静态检查通过。安装版覆盖样书、无密钥、错误恢复、保存重开、会意追问、文本导入和移除密钥。全部使用假模型。
+- 隔离模拟检查了 273 个本地资源、外部请求限制、文档选择取消重试和返回操作。浏览器与模拟测试不覆盖鸿蒙真机。记录保存在 artifacts/harmony/ 和 artifacts/verify/。

@@ -1,4 +1,4 @@
-name: Joyfin · 四端安装包
+name: Joyfin · 全平台安装包
 on:
   workflow_dispatch:
     inputs:
@@ -37,6 +37,7 @@ jobs:
           - { platform: macOS, os: macos-15, file: Joyfin-macOS.dmg }
           - { platform: Windows, os: windows-latest, file: Joyfin-Windows.exe }
           - { platform: Android, os: ubuntu-24.04, file: Joyfin-Android.apk }
+          - { platform: HarmonyOS, os: ubuntu-24.04, file: Joyfin-HarmonyOS-unsigned.hap }
           - { platform: iOS, os: macos-26, file: Joyfin-iOS-unsigned.ipa }
     runs-on: ${{ matrix.os }}
     steps:
@@ -60,11 +61,11 @@ jobs:
           npx playwright install webkit
           npx playwright test --config=playwright.mobile.config.mjs
           bash mobile/build-ios.sh
-      - if: matrix.platform == 'Android'
+      - if: matrix.platform == 'Android' || matrix.platform == 'HarmonyOS'
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: 21
+          java-version: ${{ matrix.platform == 'HarmonyOS' && '17' || '21' }}
       - if: matrix.platform == 'Android'
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
       - if: matrix.platform == 'Android'
@@ -78,6 +79,15 @@ jobs:
         env:
           JOYFIN_ANDROID_KEYSTORE: ${{ secrets.JOYFIN_ANDROID_KEYSTORE }}
           JOYFIN_ANDROID_STORE_PASSWORD: ${{ secrets.JOYFIN_ANDROID_STORE_PASSWORD }}
+      - if: matrix.platform == 'HarmonyOS'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/harmony-sdk.zip
+          key: harmony-sdk-linux-5.1.0.840-1dcefa47
+      - if: matrix.platform == 'HarmonyOS'
+        run: bash harmony/ci-tools.sh
+      - if: matrix.platform == 'HarmonyOS'
+        run: npm run build:harmony
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.platform }}
@@ -101,10 +111,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          files=(Joyfin-macOS.dmg Joyfin-Windows.exe Joyfin-Android.apk Joyfin-iOS-unsigned.ipa)
+          files=(Joyfin-macOS.dmg Joyfin-Windows.exe Joyfin-Android.apk Joyfin-iOS-unsigned.ipa Joyfin-HarmonyOS-unsigned.hap)
           for file in "${files[@]}"; do test -s "$file"; done
           sha256sum "${files[@]}" > SHA256SUMS
           test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
           gh release create "v$JOYFIN_VERSION" "${files[@]}" SHA256SUMS \
             --target "$GITHUB_SHA" --latest --title "鱼悦读 Joyfin v$JOYFIN_VERSION" \
-            --notes "macOS、Windows x64、Android 和 iOS 自签名包。iOS IPA 未签名，须自行签名才能安装。桌面包未做 Apple 公证或 Windows 发布者认证。样书可离线阅读，新生成的解读只使用你自己的 API Key。详见 [使用说明](https://github.com/$GH_REPO/blob/$GITHUB_SHA/README.md)。"
+            --notes "macOS、Windows x64、Android、iOS 和 HarmonyOS。鸿蒙手机和电脑共用 HAP，真机需华为签名及匹配的 Profile。iOS IPA 需自行签名。桌面包未做 Apple 公证或 Windows 发布者认证。样书可离线阅读，新生成的解读只使用你自己的 API Key。详见 [使用说明](https://github.com/$GH_REPO/blob/$GITHUB_SHA/README.md)。"

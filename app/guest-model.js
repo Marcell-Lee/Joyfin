@@ -64,7 +64,9 @@ async function complete(key, messages, { maxTokens, signal, fetchImpl = fetch } 
         messages, max_tokens: maxTokens,
       }),
     };
-    if (mobileInstall) response = await nativeCompletion(request);
+    // HarmonyOS serves bundled resources from a local HTTPS origin in ArkWeb.
+    // Use CORS with the fixed provider URL. No privileged JS bridge is needed.
+    if (mobileInstall && !globalThis.EASY2READ_PUBLIC_CONFIG.harmonyOS) response = await nativeCompletion(request);
     else {
       const timeout = AbortSignal.timeout(45_000);
       request.signal = signal ? AbortSignal.any([signal, timeout]) : timeout;

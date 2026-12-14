@@ -15,6 +15,7 @@
 | macOS 13+ · Apple 芯片和 Intel | [下载 DMG](https://github.com/Marcell-Lee/Joyfin/releases/latest/download/Joyfin-macOS.dmg) | 打开磁盘映像，将 Joyfin 拖到「应用程序」。 |
 | Windows · x64 | [下载 EXE](https://github.com/Marcell-Lee/Joyfin/releases/latest/download/Joyfin-Windows.exe) | 双击安装到当前用户。 |
 | Android | [下载 APK](https://github.com/Marcell-Lee/Joyfin/releases/latest/download/Joyfin-Android.apk) | 在手机上打开已签名的安装包。请保持系统 WebView 为新版。 |
+| HarmonyOS 5.1+ · 鸿蒙手机与电脑 | [下载通用 HAP（未签名）](https://github.com/Marcell-Lee/Joyfin/releases/latest/download/Joyfin-HarmonyOS-unsigned.hap) | 真机需要华为签名和匹配的设备授权，无法直接双击安装。[鸿蒙安装说明](docs/installers.md#鸿蒙手机和电脑) |
 | iOS / iPadOS 18+ | [下载未签名 IPA](https://github.com/Marcell-Lee/Joyfin/releases/latest/download/Joyfin-iOS-unsigned.ipa) | 需要自行签名，无法直接点开安装。可用 Mac 按[真机安装说明](docs/installers.md#iphone-和-ipad)操作。 |
 
 桌面版尚未做 Apple 公证或 Windows 发布者认证，系统可能提示无法验证开发者。请确认下载来源并核对 [SHA-256 校验值](https://github.com/Marcell-Lee/Joyfin/releases/latest/download/SHA256SUMS)。[查看所有版本](https://github.com/Marcell-Lee/Joyfin/releases)
@@ -22,7 +23,7 @@
 ## 第一次使用
 
 1. **打开样书**。书架上点《读懂一句话》，试着点一句带虚线的原文。无需注册，也无需密钥。
-2. **读自己的书**。从书架导入 EPUB、PDF、TXT、Markdown 或 Word（DOCX），也可以直接粘贴文章。桌面端还支持未加密的 MOBI。书架、进度和批注保存在当前设备，各端独立。
+2. **读自己的书**。从书架导入 EPUB、PDF、TXT、Markdown 或 Word（DOCX），也可以直接粘贴文章。macOS 和 Windows 还支持未加密的 MOBI。书架、进度和批注保存在当前设备，各端独立。
 3. **留下想法**。选中文字可以划线、写批注。配置自己的模型后，还可以引用这段文字向小鱼提问。回到书架，再打开书就能接着读。
 
 ![书架示例，导入三首唐诗后与内置样书并排显示](docs/images/bookshelf.png)
@@ -32,13 +33,13 @@
 **安装包不包含作者的 API Key，也不提供官方模型额度。** 阅读、批注和样书自带的讲解可以离线使用。生成新会意或与模型对话时，请使用自己的模型服务。
 
 - **macOS / Windows** 打开「我的 → 外观与模型 → 模型与连接」。选择接口模板和服务，填写自己的 API Key。使用兼容服务时，在高级设置里核对接口地址和模型名。
-- **Android / iOS** 打开「我的 → 外观与伴读 → AI 与伴读」，填入自己的 DeepSeek API Key。手机端默认关闭自动洞察，需要自动生成虚线时可在这里开启。
+- **Android / iOS / 鸿蒙手机和电脑** 打开「我的 → 外观与伴读 → AI 与伴读」，填入自己的 DeepSeek API Key。这些平台默认关闭自动洞察，需要自动生成虚线时可在这里开启。
 
-点「测试连接」，成功后保存。密钥保存在当前设备，手机端使用应用内的本地存储。模型服务会收到生成所需的文字和对话上下文，费用计入你的账号。启用自动洞察后，翻页也可能触发请求。分享设备或备份前请清除密钥。
+点「测试连接」，成功后保存。密钥保存在当前设备，手机和鸿蒙电脑使用应用内的本地存储。模型服务会收到生成所需的文字和对话上下文，费用计入你的账号。启用自动洞察后，翻页也可能触发请求。分享设备或备份前请清除密钥。
 
 ## 一键构建
 
-维护者在 [GitHub Actions → 四端安装包](https://github.com/Marcell-Lee/Joyfin/actions/workflows/installers.yml) 选择 **Run workflow**，使用 main 分支即可同时构建四端。默认在检查通过后统一发布，取消发布选项可只构建。已登录 GitHub CLI 的维护者也可运行 `npm run build:installers`。
+维护者在 [GitHub Actions → 全平台安装包](https://github.com/Marcell-Lee/Joyfin/actions/workflows/installers.yml) 选择 **Run workflow**，使用 main 分支即可同时构建五个平台的安装包。默认在检查通过后统一发布，取消发布选项可只构建。已登录 GitHub CLI 的维护者也可运行 `npm run build:installers`。
 
 [分平台构建、Android 签名与 iOS 真机安装](docs/installers.md)
 

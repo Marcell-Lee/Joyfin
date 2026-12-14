@@ -30,3 +30,16 @@ node_modules/
 *.mobileprovision
 *.jks
 *.keystore
+
+/harmony/**/.hvigor/
+/harmony/**/oh_modules/
+/harmony/**/build/
+/harmony/**/.preview/
+/harmony/.idea/
+/harmony/local.properties
+/harmony/**/oh-package-lock.json5
+/harmony/entry/src/main/resources/rawfile/www/
+/harmony/**/media/joyfin.png
+*.p7b
+*.cer
+*.csr

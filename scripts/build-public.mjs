@@ -167,7 +167,7 @@ function publicManifest(source) {
   return JSON.stringify(manifest, null, 2) + '\n';
 }
 
-function configSource(buildId, { hostedApi = false, guestBook, guestInsightsUrl, mobileInstall } = {}) {
+function configSource(buildId, { hostedApi = false, guestBook, guestInsightsUrl, mobileInstall, harmonyOS } = {}) {
   return `window.EASY2READ_PUBLIC_CONFIG = Object.freeze({
   mode: 'public-preview',
   buildId: ${JSON.stringify(buildId)},
@@ -178,7 +178,7 @@ function configSource(buildId, { hostedApi = false, guestBook, guestInsightsUrl,
   sampleNotesUrl: './sample-notes.json',
   guestInsightsUrl: ${JSON.stringify(guestInsightsUrl ?? null)},
   generationUrl: ${hostedApi ? "'/api/insights/generate'" : 'null'},
-  ${mobileInstall ? 'mobileInstall: true, guestReading: true,' : guestBook ? `guestReading: true,
+  ${harmonyOS ? 'harmonyOS: true, ' : ''}${mobileInstall ? 'mobileInstall: true, guestReading: true,' : guestBook ? `guestReading: true,
   bookId: ${JSON.stringify(guestBook.id)},
   bookUrl: ${JSON.stringify(guestBook.fileUrl)},
   legacyBookUrl: './api/legacy-book.json',
@@ -513,6 +513,7 @@ export async function buildPublic({
   catalogAssets = resolve(projectRoot, '.catalog-assets'),
   allowExternalOutput = false,
   mobileInstall = false,
+  harmonyOS = false,
   hostedApi = process.env.EASY2READ_PUBLIC_HOSTED === '1',
   guestReading = process.env.EASY2READ_PUBLIC_GUEST === '1',
   guestInsightsPath = process.env.EASY2READ_PUBLIC_INSIGHTS,
@@ -532,6 +533,7 @@ export async function buildPublic({
     .filter(item => Number.isInteger(item?.rank) && item.rank > 0)
     .map(item => [item.id, item.rank]));
   validateCatalogCounts(sourceIndex);
+  if (harmonyOS && !mobileInstall) throw new Error('HarmonyOS requires a personal-only install.');
   if (mobileInstall && (sourceIndex.books.length || hostedApi || guestReading || guestInsightsPath)) {
     throw new Error('Mobile installs require the offline sample without a catalog or hosted service.');
   }
@@ -560,7 +562,7 @@ export async function buildPublic({
   const guestAssets = guestReading ? await guestBookAssets(index, assetsRoot) : null;
   const guestInsights = guestAssets && guestInsightsPath
     ? await guestInsightAssets(guestInsightsPath, guestAssets.trustedSource) : null;
-  const configOptions = { mobileInstall, hostedApi, guestBook: guestAssets?.record, guestInsightsUrl: guestInsights?.summary.url };
+  const configOptions = { harmonyOS, mobileInstall, hostedApi, guestBook: guestAssets?.record, guestInsightsUrl: guestInsights?.summary.url };
   const catalog = publicCatalog(index, './covers', popularity, guestReading);
   if (guestInsights) {
     const book = guestAssets.record;

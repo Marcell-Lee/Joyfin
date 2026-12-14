@@ -1,0 +1,8 @@
+{
+  "name": "joyfin",
+  "modelVersion": "5.1.0",
+  "version": "0.1.0",
+  "description": "Joyfin for HarmonyOS phones and PCs",
+  "license": "MIT",
+  "dependencies": {}
+}

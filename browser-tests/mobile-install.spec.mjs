@@ -5,31 +5,41 @@ import { join } from 'node:path';
 import { buildMobile } from '../scripts/build-mobile.mjs';
 import { servePublicBuild } from '../scripts/check-public.mjs';
 
-test('安装版离线样书、个人密钥、会意追问、导入和移除密钥', async ({ page }, testInfo) => {
+for (const harmonyOS of [false, true]) test((harmonyOS ? '鸿蒙' : 'Capacitor') +
+  '安装版离线样书、个人密钥、会意追问、导入和移除密钥', async ({ page }, testInfo) => {
   const folder = await mkdtemp(join(tmpdir(), 'joyfin-install-'));
   const errors = [];
   const requests = [];
   let server;
   try {
-    await buildMobile({ outputDir: join(folder, 'mobile'), allowExternalOutput: true });
+    await buildMobile({ harmonyOS, outputDir: join(folder, 'mobile'), allowExternalOutput: true });
     server = await servePublicBuild(join(folder, 'mobile'));
     page.on('pageerror', error => errors.push(error.message));
-    await page.route(/^https?:/, route => {
-      const url = route.request().url();
-      if (url.startsWith(server.address)) return route.continue();
-      errors.push(new URL(url).origin);
-      return route.abort();
-    });
-    await page.exposeFunction('mockNativeHttp', options => {
+    const reply = options => {
       requests.push(options);
       if (options.headers.Authorization !== 'Bearer fake-personal') return { status: 401, data: {} };
       const automatic = options.data.messages.at(-1).content.includes('JSON 对象');
       const content = automatic ? '{"notes":[{"index":0,"explanation":"导入的会意"}]}' : '来自个人模型的答复。';
       return { status: 200, data: { choices: [{ message: { content } }] } };
+    };
+    await page.route(/^https?:/, async route => {
+      const request = route.request();
+      const url = request.url();
+      if (url.startsWith(server.address)) return route.continue();
+      if (harmonyOS && url === 'https://api.deepseek.com/chat/completions' && request.method() === 'POST') {
+        const response = reply({ url, headers: { Authorization: request.headers().authorization }, data: request.postDataJSON() });
+        return route.fulfill({ status: response.status, json: response.data,
+          headers: { 'Access-Control-Allow-Origin': '*' } });
+      }
+      errors.push(new URL(url).origin);
+      return route.abort();
     });
-    await page.addInitScript(() => {
-      window.Capacitor = { Plugins: { CapacitorHttp: { request: window.mockNativeHttp } } };
-    });
+    if (!harmonyOS) {
+      await page.exposeFunction('mockNativeHttp', reply);
+      await page.addInitScript(() => {
+        window.Capacitor = { Plugins: { CapacitorHttp: { request: window.mockNativeHttp } } };
+      });
+    }
     const openSettings = async () => {
       await page.locator('#nav-me').click();
       await expect(page.locator('#guest-login')).toBeHidden();
@@ -96,7 +106,7 @@ test('安装版离线样书、个人密钥、会意追问、导入和移除密�
     expect(requests.length).toBeGreaterThan(3);
     for (const options of requests) {
       expect(options.url).toBe('https://api.deepseek.com/chat/completions');
-      expect(options.disableRedirects).toBe(true);
+      if (!harmonyOS) expect(options.disableRedirects).toBe(true);
     }
     await page.reload();
     await expect.poll(marked).toBe(true);
