@@ -1,0 +1,117 @@
+import { test, expect } from '@playwright/test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildMobile } from '../scripts/build-mobile.mjs';
+import { servePublicBuild } from '../scripts/check-public.mjs';
+
+test('安装版离线样书、个人密钥、会意追问、导入和移除密钥', async ({ page }, testInfo) => {
+  const folder = await mkdtemp(join(tmpdir(), 'joyfin-install-'));
+  const errors = [];
+  const requests = [];
+  let server;
+  try {
+    await buildMobile({ outputDir: join(folder, 'mobile'), allowExternalOutput: true });
+    server = await servePublicBuild(join(folder, 'mobile'));
+    page.on('pageerror', error => errors.push(error.message));
+    await page.route(/^https?:/, route => {
+      const url = route.request().url();
+      if (url.startsWith(server.address)) return route.continue();
+      errors.push(new URL(url).origin);
+      return route.abort();
+    });
+    await page.exposeFunction('mockNativeHttp', options => {
+      requests.push(options);
+      if (options.headers.Authorization !== 'Bearer fake-personal') return { status: 401, data: {} };
+      const automatic = options.data.messages.at(-1).content.includes('JSON 对象');
+      const content = automatic ? '{"notes":[{"index":0,"explanation":"导入的会意"}]}' : '来自个人模型的答复。';
+      return { status: 200, data: { choices: [{ message: { content } }] } };
+    });
+    await page.addInitScript(() => {
+      window.Capacitor = { Plugins: { CapacitorHttp: { request: window.mockNativeHttp } } };
+    });
+    const openSettings = async () => {
+      await page.locator('#nav-me').click();
+      await expect(page.locator('#guest-login')).toBeHidden();
+      await page.locator('#me-settings').click();
+      await page.locator('#me-guest-ai').click();
+    };
+    const save = async () => {
+      await page.locator('#guest-model-save').click();
+      await expect(page.locator('#guest-model-status')).toHaveText('设置已保存。');
+      await page.locator('#close-me').click();
+    };
+    const key = page.locator('#guest-model-key');
+    const automatic = page.locator('#guest-model-automatic');
+    const view = page.locator('foliate-view');
+    const marked = () => view.evaluate(element => element.renderer?.getContents()
+      .some(({ overlayer }) => Boolean(overlayer?.element.querySelector('svg g'))));
+    await page.goto(server.address);
+    await expect(page.locator('#nav-catalog')).toBeHidden();
+    await page.locator('#books').getByRole('button', { name: /^读懂一句话/ }).click();
+    await expect.poll(marked).toBe(true);
+    const point = await view.evaluate(element => {
+      const doc = element.renderer.getContents()[0].doc;
+      const p = [...doc.querySelectorAll('p')].find(node => node.textContent.includes('市场扩大了'));
+      const range = doc.createRange();
+      range.selectNodeContents(p);
+      const rect = range.getClientRects()[0];
+      const frame = doc.defaultView.frameElement.getBoundingClientRect();
+      return { x: frame.left + rect.left + 10, y: frame.top + rect.top + rect.height / 2 };
+    });
+    if (testInfo.project.name === 'mobile') await page.touchscreen.tap(point.x, point.y);
+    else await page.mouse.click(point.x, point.y);
+    await expect(page.locator('#fish-messages')).toContainText('买东西的人多了');
+    await page.locator('#fish-input').fill('再讲一下？');
+    await page.locator('#fish-send').click();
+    await expect(key).toBeVisible();
+    await expect(page.locator('#guest-model-source')).toBeHidden();
+    await expect(page.locator('#guest-model-save')).toBeDisabled();
+    await expect(automatic).not.toBeChecked();
+    expect(requests).toHaveLength(0);
+    await key.fill('fake-invalid');
+    await page.locator('#guest-model-test').click();
+    await expect(page.locator('#guest-model-status')).toContainText('未接受');
+    await key.fill('fake-personal');
+    await page.locator('#guest-model-test').click();
+    await expect(page.locator('#guest-model-status')).toContainText('连接成功');
+    await save();
+    await expect(page.locator('#fish-input')).toHaveValue('再讲一下？');
+    await page.locator('#fish-send').click();
+    await expect(page.locator('#fish-messages')).toContainText('来自个人模型的答复');
+    expect(requests).toHaveLength(3);
+    await page.goto(server.address);
+    await openSettings();
+    await expect(key).toHaveAttribute('placeholder', '已保存，留空沿用');
+    await automatic.check();
+    await save();
+    await page.locator('#shelf-import-toggle').click();
+    const chooser = page.waitForEvent('filechooser');
+    await page.locator('#shelf-import-file').click();
+    await (await chooser).setFiles({ name: '个人书库.txt', mimeType: 'text/plain',
+      buffer: Buffer.from('第一句是一个值得深入解释的概念。\n\n第二句话是我的批注。') });
+    await expect(page.locator('#import-title')).toHaveValue('个人书库');
+    await page.locator('#confirm-import').click();
+    await expect.poll(marked).toBe(true);
+    expect(requests.length).toBeGreaterThan(3);
+    for (const options of requests) {
+      expect(options.url).toBe('https://api.deepseek.com/chat/completions');
+      expect(options.disableRedirects).toBe(true);
+    }
+    await page.reload();
+    await expect.poll(marked).toBe(true);
+    await page.goto(server.address);
+    await openSettings();
+    await page.locator('#guest-model-clear').click();
+    await save();
+    await page.reload();
+    await openSettings();
+    await expect(key).toHaveAttribute('placeholder', '粘贴你的 API Key');
+    await expect(automatic).not.toBeChecked();
+    await expect(page.locator('#guest-model-test')).toBeDisabled();
+    expect(errors).toEqual([]);
+  } finally {
+    await server?.close();
+    await rm(folder, { recursive: true, force: true });
+  }
+});

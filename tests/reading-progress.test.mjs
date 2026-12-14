@@ -17,6 +17,7 @@ function harness() {
   };
   const context = {
     guestGuide: null,
+    guestReading: false,
     guestProgressError: '',
     active: session, opening: 0, progressWrites: new Map(), console, Promise,
     document: { querySelectorAll: () => [] }, publicConfig: null,

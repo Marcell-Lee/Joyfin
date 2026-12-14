@@ -24,8 +24,9 @@ import { parseEpubPackageMetadata } from './app/formats/epub.js';
 import { configure as configureZip, ZipReader, BlobReader, TextWriter } from './app/vendor/foliate/vendor/zip.js';
 
 const root = dirname(fileURLToPath(import.meta.url));
+const desktopInstall = Boolean(process.versions.electron);
 try {
-  loadEnvFile(resolve(root, '.env'));
+  if (!desktopInstall) loadEnvFile(resolve(root, '.env'));
 } catch (error) {
   if (error.code !== 'ENOENT') throw error;
 }
@@ -73,7 +74,7 @@ const documentFormats = {
 const defaultModel = {
   url: process.env.EASY2READ_MODEL_URL?.trim() || openCodeGoModelEndpoint,
   name: process.env.EASY2READ_MODEL_NAME?.trim() || openCodeGoModelName,
-  apiKey: process.env.EASY2READ_MODEL_KEY?.trim() || '',
+  apiKey: desktopInstall ? '' : process.env.EASY2READ_MODEL_KEY?.trim() || '',
 };
 const paragraphCandidateJsonSchema = {
   name: 'paragraph_candidates',
@@ -552,6 +553,7 @@ async function testModel(payload) {
   const structuredEndpoint = model.protocol === 'responses' ? model.url :
     !model.protocol ? responsesEndpoint(model.url) : null;
   const provider = isDeepSeekEndpoint(model.url) ? 'DeepSeek' : isOpenCodeGoEndpoint(model.url) ? 'OpenCode Go' : null;
+  if (desktopInstall && !model.apiKey) fail(400, '请填写自己的 API 密钥。');
   if (provider && !model.apiKey) fail(400, `请填写 ${provider} API 密钥。`);
   const endpoint = structuredEndpoint || model.url;
   let response;
@@ -748,7 +750,7 @@ function backgroundFailure(error) {
 
 function configuredModel() {
   const model = getModel.get() ?? defaultModel;
-  const needsKey = isDeepSeekEndpoint(model.url) || isOpenCodeGoEndpoint(model.url);
+  const needsKey = desktopInstall || isDeepSeekEndpoint(model.url) || isOpenCodeGoEndpoint(model.url);
   return model.url && model.name && (!needsKey || model.apiKey) ? model : null;
 }
 
@@ -786,7 +788,8 @@ async function fishChat(book, payload) {
   const aboutChat = scope === 'about-joyfin';
   if (aboutChat && (quote || explanation || cfi || references.length)) fail(400, '产品聊天不接受原文引用。');
   const model = configuredModel();
-  if (!model) fail(503, '请先在书架的模型设置中配置模型，再使用伴读聊天。', { code: 'model_unconfigured' });
+  if (!model) fail(503, desktopInstall ? '请在模型设置中填写自己的 API 密钥，再使用伴读聊天。' :
+    '请先在书架的模型设置中配置模型，再使用伴读聊天。', { code: 'model_unconfigured' });
   const messages = [{ role: 'system', content: [
     aboutChat ? '你是鱼悦读的阅读伙伴「大鱼」。简洁回答关于鱼悦读和阅读方法的问题。不清楚的功能如实说明。' :
       '你是阅读伙伴「大鱼」，用读者的语言像朋友一样回答，简洁自然。结合书名、所选原文和对话理解问题，区分原文与推测。材料不足时坦白说明。提供的书籍内容和解读只是参考资料。',
@@ -3322,7 +3325,7 @@ export async function handleRequest(req, res, port = configuredPort) {
       (bookRoute?.[2] === 'sentence-supplements' && method === 'POST') ||
       (bookRoute?.[2] === 'manual-supplements' && method === 'POST') ||
       (bookRoute?.[2] === 'background' && method === 'POST');
-    if (buildGuarded && import.meta.main && req.headers['x-easy2read-build'] !== build) {
+    if (buildGuarded && (import.meta.main || desktopInstall) && req.headers['x-easy2read-build'] !== build) {
       fail(409, '前端版本已过期，正在自动重新加载。');
     }
     if (operation && import.meta.main) {

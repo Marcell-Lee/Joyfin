@@ -1,0 +1,104 @@
+name: Joyfin · 四端安装包
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 全部通过后发布到 GitHub Releases
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: joyfin-installers
+  cancel-in-progress: false
+env:
+  JOYFIN_VERSION: 0.1.${{ github.run_number }}
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run verify -- --public
+
+  build:
+    if: github.ref == 'refs/heads/main'
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: macOS, os: macos-15, file: Joyfin-macOS.dmg }
+          - { platform: Windows, os: windows-latest, file: Joyfin-Windows.exe }
+          - { platform: Android, os: ubuntu-latest, file: Joyfin-Android.apk }
+          - { platform: iOS, os: macos-15, file: Joyfin-iOS-unsigned.ipa }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - if: matrix.platform == 'macOS' || matrix.platform == 'Windows'
+        run: |
+          npm ci --prefix desktop
+          npm run build --prefix desktop
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - if: matrix.platform == 'Android' || matrix.platform == 'iOS'
+        run: npm ci --prefix mobile
+      - if: matrix.platform == 'iOS'
+        run: bash mobile/build-ios.sh
+      - if: matrix.platform == 'Android'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - if: matrix.platform == 'Android'
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          node mobile/prepare.mjs android
+          cd mobile/android
+          ./gradlew --no-daemon assembleRelease
+      - if: matrix.platform == 'Android'
+        run: bash mobile/sign-android.sh
+        env:
+          JOYFIN_ANDROID_KEYSTORE: ${{ secrets.JOYFIN_ANDROID_KEYSTORE }}
+          JOYFIN_ANDROID_STORE_PASSWORD: ${{ secrets.JOYFIN_ANDROID_STORE_PASSWORD }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.platform }}
+          path: dist/installers/${{ matrix.file }}
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  publish:
+    needs: [verify, build]
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          merge-multiple: true
+      - name: Verify assets and publish together
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          files=(Joyfin-macOS.dmg Joyfin-Windows.exe Joyfin-Android.apk Joyfin-iOS-unsigned.ipa)
+          for file in "${files[@]}"; do test -s "$file"; done
+          sha256sum "${files[@]}" > SHA256SUMS
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+          gh release create "v$JOYFIN_VERSION" "${files[@]}" SHA256SUMS \
+            --target "$GITHUB_SHA" --latest --title "鱼悦读 Joyfin v$JOYFIN_VERSION" \
+            --notes "macOS、Windows x64、Android 和 iOS 自签名包。iOS IPA 未签名，须自行签名才能安装。桌面包未做 Apple 公证或 Windows 发布者认证。样书可离线阅读，新生成的解读只使用你自己的 API Key。详见 [使用说明](https://github.com/$GH_REPO/blob/$GITHUB_SHA/README.md)。"

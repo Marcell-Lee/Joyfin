@@ -207,7 +207,7 @@ async function guestGenerate(config, model, kind, bookId, payload, signal) {
     if (health.version !== config.buildId) throw guestUnavailable('鱼悦读已更新，请刷新页面后重试。', 409);
     return generateGuestModel(kind, payload, model, { signal });
   }
-  if (bookId !== config.bookId) {
+  if (config.mobileInstall || bookId !== config.bookId) {
     throw guestUnavailable('这本书可使用个人 API Key 进行 AI 伴读。', 503);
   }
   if (!config.generationUrl) throw guestUnavailable('在线 AI 暂不可用，可以继续阅读。', 503);
@@ -342,7 +342,7 @@ async function guestRequest(path, options, config, allowGeneration) {
 
   const directGeneration = action === 'fish-chat' || (action === 'manual-supplements' && allowGeneration && body?.generate);
   if (method === 'POST' && directGeneration) {
-    if (bookId === 'sample') throw guestUnavailable('当前书籍暂未开放在线 AI。', 503);
+    if (bookId === 'sample' && !config.mobileInstall) throw guestUnavailable('当前书籍暂未开放在线 AI。', 503);
     const result = await guestGenerate(config, readGuestModel(), action, bookId, body, options?.signal);
     if (action === 'manual-supplements') {
       await saveGuestSupplement(bookId, { ...body.selection, ...result.selection, items: result.selection?.items ?? [] },
@@ -359,7 +359,8 @@ async function guestRequest(path, options, config, allowGeneration) {
   if (action === 'sentence-supplements') {
     const model = readGuestModel();
     return guestInsights(config, model, bookId, {
-      ...body, generate: !imported && allowGeneration && model.automatic && body?.generate &&
+      ...body, generate: (!imported || config.mobileInstall && Boolean(model.key)) &&
+        allowGeneration && model.automatic && body?.generate &&
         (model.source === 'personal' || bookId === config.bookId),
     }, options);
   }
@@ -376,7 +377,10 @@ async function guestRequest(path, options, config, allowGeneration) {
 export async function publicGuestFetch(input, init, config, nativeFetch) {
   const request = input instanceof Request ? input : null;
   const url = new URL(request?.url ?? String(input), location.href);
-  if (url.origin !== location.origin) return nativeFetch(input, init);
+  // Custom WKWebView schemes can serialize their URL origin as "null".
+  const local = config.mobileInstall ? url.protocol === location.protocol && url.host === location.host
+    : url.origin === location.origin;
+  if (!local) return nativeFetch(input, init);
   const [, bookId, bookAction] = publicBookRoute.exec(url.pathname) ?? [];
   if (bookAction === 'file') {
     const method = (init?.method ?? request?.method ?? 'GET').toUpperCase();

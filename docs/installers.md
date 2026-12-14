@@ -1,0 +1,48 @@
+# 构建和分发 Joyfin
+
+在 [四端安装包](https://github.com/Marcell-Lee/Joyfin/actions/workflows/installers.yml) 选择 **Run workflow** 和 `main`。也可在已登录、有仓库写权限的 GitHub CLI 环境运行 `npm run build:installers`。两种入口都构建 GitHub 上的 main，本地未推送的更改不会参与。GitHub 会分配对应的 Windows、macOS 和 Linux 环境，不要求本机同时安装三套工具。
+
+每次运行分配一个 `0.1.运行编号` 版本。四个任务并行打包，只有验证和所有构建都通过、main 仍是本次提交，才发布带 SHA256SUMS 的 Release。只做测试时，在网页取消发布选项，然后到该次运行的 Artifacts 取包。失败时查看对应任务的日志，之前的最新版保持不变。
+
+安装包只带《读懂一句话》。构建不需要模型密钥，不要把模型凭据填入仓库、工作流或签名配置。个人阅读记录不会自动同步。手机使用应用内的本地存储，卸载可能丢失数据。桌面版的数据目录位于 macOS 的 `~/Library/Application Support/Joyfin` 或 Windows 的 `%APPDATA%\Joyfin`。密钥保存在本机，桌面版使用 SQLite，手机版使用 WebView 的本地存储。它们没有额外的密钥保险库保护。
+
+## 桌面版
+
+使用 Node.js 24 或更新版本，在目标系统的项目根目录运行下列命令。macOS 构建通用 DMG，Windows 构建 x64 NSIS 安装程序。
+
+```sh
+npm ci --prefix desktop
+npm run build --prefix desktop
+```
+
+输出在 `dist/installers/`。桌面应用内置本地服务，使用专属的回环端口 12439，关闭应用时一起退出。桌面包未附开发者分发证书。核对下载来源和文件校验值后再安装。
+
+## Android
+
+需要 Node.js 24、JDK 21、Android SDK 36 和 Build Tools 36.0.0，并设置 ANDROID_HOME。下面的命令在 macOS 或 Linux 上执行。
+
+```sh
+npm ci --prefix mobile
+node mobile/prepare.mjs android
+(cd mobile/android && ./gradlew --no-daemon assembleRelease)
+```
+
+Fork 后首次发布需自行生成应用签名密钥。将 PKCS#12 密钥库保存在仓库外，别名用 `joyfin`，密钥与库使用同一个密码。妥善备份，更新安装时需要相同的签名。将密钥库的单行 Base64 和密码分别保存为仓库的 Actions secrets `JOYFIN_ANDROID_KEYSTORE` 和 `JOYFIN_ANDROID_STORE_PASSWORD`。这两项只在 APK 签名步骤读取。Fork 后还要将 README 的下载链接改成自己的仓库。
+
+本地签名时，将 `JOYFIN_ANDROID_STORE_PATH` 指向密钥库文件，通过环境传入 `JOYFIN_ANDROID_STORE_PASSWORD`，再运行 `bash mobile/sign-android.sh`。脚本会校验签名并输出 `dist/installers/Joyfin-Android.apk`。
+
+## iPhone 和 iPad
+
+GitHub 提供的 `Joyfin-iOS-unsigned.ipa` 是为真机编译的未签名包。有自己的签名工具和匹配的证书、描述文件时可以自行签名。它不能直接安装，也不属于 App Store 或 TestFlight 分发。请勿把 Apple 账号、签名材料或模型密钥交给陌生代签网站。
+
+用自己的 Mac 和 Xcode 安装到个人设备时，可从同一版本的源代码生成工程。安装 Node.js 24 和 Xcode 26 或更新版本，然后在仓库根目录执行以下命令。
+
+```sh
+npm ci --prefix mobile
+node mobile/prepare.mjs ios
+open mobile/ios/App/App.xcodeproj
+```
+
+在 Xcode 中选择 App 目标，进入 Signing & Capabilities，选择自己的 Team，启用自动签名并填入唯一的 Bundle Identifier。连接 iPhone 或 iPad，选择设备并运行。签名有效期和可安装设备取决于所使用的开发者账号和描述文件。详见 [Apple 真机运行指南](https://developer.apple.com/documentation/xcode/running-your-app-in-simulator-or-on-a-device)。
+
+复现未签名包可在安装移动依赖后运行 `bash mobile/build-ios.sh`。生成的 `mobile/ios/` 和 `mobile/android/` 工程不纳入版本控制。需要回到干净的模板时，请在全新的检出目录里构建。

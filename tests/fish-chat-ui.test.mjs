@@ -16,6 +16,8 @@ function setup(options = {}) {
   const session = { fishContext: { key: 'C', quote: '无关原句 C', explanation: '解读 C' } };
   const scope = {
     guestGuide: null,
+    guestReading: Boolean(options.guestGuide),
+    mobileInstall: false,
     publicAccount: null,
     randomAnnotationId: randomUUID,
     active: session,

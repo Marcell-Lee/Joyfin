@@ -167,7 +167,7 @@ function publicManifest(source) {
   return JSON.stringify(manifest, null, 2) + '\n';
 }
 
-function configSource(buildId, { hostedApi = false, guestBook, guestInsightsUrl } = {}) {
+function configSource(buildId, { hostedApi = false, guestBook, guestInsightsUrl, mobileInstall } = {}) {
   return `window.EASY2READ_PUBLIC_CONFIG = Object.freeze({
   mode: 'public-preview',
   buildId: ${JSON.stringify(buildId)},
@@ -178,7 +178,7 @@ function configSource(buildId, { hostedApi = false, guestBook, guestInsightsUrl 
   sampleNotesUrl: './sample-notes.json',
   guestInsightsUrl: ${JSON.stringify(guestInsightsUrl ?? null)},
   generationUrl: ${hostedApi ? "'/api/insights/generate'" : 'null'},
-  ${guestBook ? `guestReading: true,
+  ${mobileInstall ? 'mobileInstall: true, guestReading: true,' : guestBook ? `guestReading: true,
   bookId: ${JSON.stringify(guestBook.id)},
   bookUrl: ${JSON.stringify(guestBook.fileUrl)},
   legacyBookUrl: './api/legacy-book.json',
@@ -512,6 +512,7 @@ export async function buildPublic({
   outputDir = defaultOutput,
   catalogAssets = resolve(projectRoot, '.catalog-assets'),
   allowExternalOutput = false,
+  mobileInstall = false,
   hostedApi = process.env.EASY2READ_PUBLIC_HOSTED === '1',
   guestReading = process.env.EASY2READ_PUBLIC_GUEST === '1',
   guestInsightsPath = process.env.EASY2READ_PUBLIC_INSIGHTS,
@@ -531,6 +532,9 @@ export async function buildPublic({
     .filter(item => Number.isInteger(item?.rank) && item.rank > 0)
     .map(item => [item.id, item.rank]));
   validateCatalogCounts(sourceIndex);
+  if (mobileInstall && (sourceIndex.books.length || hostedApi || guestReading || guestInsightsPath)) {
+    throw new Error('Mobile installs require the offline sample without a catalog or hosted service.');
+  }
   const placeholderCovers = await loadCatalogPlaceholderCovers(catalogFile);
   const englishOriginals = await loadCatalogEnglishOriginals(catalogFile);
   const index = {
@@ -556,7 +560,7 @@ export async function buildPublic({
   const guestAssets = guestReading ? await guestBookAssets(index, assetsRoot) : null;
   const guestInsights = guestAssets && guestInsightsPath
     ? await guestInsightAssets(guestInsightsPath, guestAssets.trustedSource) : null;
-  const configOptions = { hostedApi, guestBook: guestAssets?.record, guestInsightsUrl: guestInsights?.summary.url };
+  const configOptions = { mobileInstall, hostedApi, guestBook: guestAssets?.record, guestInsightsUrl: guestInsights?.summary.url };
   const catalog = publicCatalog(index, './covers', popularity, guestReading);
   if (guestInsights) {
     const book = guestAssets.record;
@@ -577,9 +581,9 @@ export async function buildPublic({
 
   const html = await readFile(resolve(appDir, 'index.html'), 'utf8');
   const sample = await readFile(resolve(appDir, 'sample.epub'));
-  const publicIndexSource = publicHtml(html, { hostedApi, guestReading, hasCatalog: index.books.length > 0 })
+  const publicIndexSource = publicHtml(html, { hostedApi, guestReading: guestReading || mobileInstall, hasCatalog: index.books.length > 0 })
     .replace('</head>', '  <link rel="stylesheet" href="./public-mode.css">\n</head>');
-  const adapterSource = fetchAdapterSource(guestReading);
+  const adapterSource = fetchAdapterSource(guestReading || mobileInstall);
   const modeCss = publicModeCss();
   const buildId = checksum(Buffer.from([
     publicIndexSource,
@@ -643,6 +647,7 @@ export async function buildPublic({
     schemaVersion: 1,
     mode: 'public-preview',
     hostedApi,
+    ...(mobileInstall && { mobileInstall: true }),
     ...(guestAssets && { guestReading: true, publicBookId: guestAssets.record.id }),
     ...(guestInsights && { guestInsights: guestInsights.summary }),
     buildId,

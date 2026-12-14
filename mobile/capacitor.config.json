@@ -1,0 +1,19 @@
+{
+  "appId": "io.github.marcelllee.joyfin",
+  "appName": "Joyfin",
+  "webDir": "../dist/mobile",
+  "loggingBehavior": "none",
+  "ios": {
+    "contentInset": "automatic",
+    "webContentsDebuggingEnabled": false
+  },
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "native"
+    }
+  }
+}

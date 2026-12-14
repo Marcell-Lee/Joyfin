@@ -7,6 +7,7 @@ export function createGuestModelSettings({
   test,
   allowOfficialAutomatic = true,
   officialAvailable = true,
+  personalOnly = false,
   onChange = () => {},
 }) {
   const $ = id => panel.querySelector(`#${id}`);
@@ -38,7 +39,11 @@ export function createGuestModelSettings({
   let clearKey = false;
   let pendingSave;
   let connectionTest;
-  if (!officialAvailable) {
+  if (personalOnly) {
+    source.hidden = true;
+    $('guest-model-key-help').textContent =
+      '密钥保存在本机。AI 直接连接 DeepSeek，使用你的额度，发送所需的原文和对话。移除密钥后仍可离线阅读。';
+  } else if (!officialAvailable) {
     $('guest-official-model-help').textContent = '当前站点未开放官方模型';
   }
 
@@ -59,13 +64,13 @@ export function createGuestModelSettings({
     testButton.disabled = !privateKeyAvailable;
     automatic.disabled = !canUseAutomatic;
     previous.disabled = next.disabled = !canUseAutomatic || !automatic.checked;
-    saveButton.disabled = !ready || busy || personalSelected && !privateKeyAvailable;
+    saveButton.disabled = !ready || busy || personalSelected && !privateKeyAvailable && !clearKey;
     insightHelp.textContent = canUseAutomatic ? defaultInsightHelp
       : '当前官方模型不提供自动洞察。可切换到自己的 API Key。';
   }
 
   function showSaved(saved) {
-    personal.checked = saved.source === 'personal';
+    personal.checked = personalOnly || saved.source === 'personal';
     official.checked = !personal.checked;
     hasKey = Boolean(saved.hasKey ?? saved.key);
     key.value = '';
@@ -115,10 +120,11 @@ export function createGuestModelSettings({
     if (busy || !hasKey) return;
     clearKey = true;
     key.value = '';
-    official.checked = true;
+    if (personalOnly) automatic.checked = false;
+    else official.checked = true;
     showStatus('保存设置后移除个人密钥。');
     renderControls();
-    official.focus();
+    (personalOnly ? saveButton : official).focus();
   });
 
   testButton.addEventListener('click', async () => {

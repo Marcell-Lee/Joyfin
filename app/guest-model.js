@@ -1,4 +1,5 @@
-const settingsKey = 'inkfin-guest-model-v1';
+const mobileInstall = globalThis.EASY2READ_PUBLIC_CONFIG?.mobileInstall === true;
+const settingsKey = mobileInstall ? 'joyfin-mobile-model-v1' : 'inkfin-guest-model-v1';
 const endpoint = 'https://api.deepseek.com/chat/completions';
 export const guestInsightMaxPages = 10;
 const defaultPages = 3;
@@ -13,9 +14,9 @@ export function readGuestModel() {
   try { saved = JSON.parse(localStorage.getItem(settingsKey)); }
   catch {}
   return {
-    source: saved?.source === 'personal' ? 'personal' : 'official',
+    source: mobileInstall || saved?.source === 'personal' ? 'personal' : 'official',
     key: typeof saved?.key === 'string' ? saved.key : '',
-    automatic: saved?.automatic !== false,
+    automatic: mobileInstall ? saved?.automatic === true && Boolean(saved?.key) : saved?.automatic !== false,
     previous: pageCount(saved?.previous),
     next: pageCount(saved?.next),
   };
@@ -23,10 +24,10 @@ export function readGuestModel() {
 
 export function saveGuestModel(value) {
   const current = readGuestModel();
-  const source = value.source === 'personal' ? 'personal' : 'official';
+  const source = mobileInstall || value.source === 'personal' ? 'personal' : 'official';
   const key = value.clearKey ? '' : String(value.key || '').trim() || current.key;
-  if (source === 'personal' && !key) throw new Error('请先填写自己的 DeepSeek API Key。');
-  const saved = { source, key, automatic: value.automatic === true,
+  if (source === 'personal' && !key && !(mobileInstall && value.clearKey)) throw new Error('请先填写自己的 DeepSeek API Key。');
+  const saved = { source, key, automatic: value.automatic === true && !(mobileInstall && value.clearKey),
     previous: pageCount(value.previous), next: pageCount(value.next) };
   try { localStorage.setItem(settingsKey, JSON.stringify(saved)); }
   catch { throw new Error('当前浏览器无法保存 AI 设置。'); }
@@ -37,22 +38,38 @@ function apiError(message, status) {
   return Object.assign(new Error(message), { status });
 }
 
-async function complete(key, messages, { maxTokens, signal, fetchImpl = fetch }) {
+// Keep the destination fixed even if the WebView origin or hosted configuration changes.
+async function nativeCompletion({ headers, body, signal }) {
+  signal?.throwIfAborted();
+  const { status, data } = await globalThis.Capacitor.Plugins.CapacitorHttp.request({
+    url: endpoint, method: 'POST', headers, data: JSON.parse(body), responseType: 'json',
+    disableRedirects: true, connectTimeout: 15000, readTimeout: 45000,
+  });
+  signal?.throwIfAborted();
+  return { ok: status >= 200 && status < 300, status, json: async () => data };
+}
+
+async function complete(key, messages, { maxTokens, signal, fetchImpl = fetch } = {}) {
   if (!key) throw apiError('请先配置自己的 DeepSeek API Key。', 401);
   let response;
   try {
-    const timeout = AbortSignal.timeout(45_000);
-    response = await fetchImpl(endpoint, {
+    const request = {
       method: 'POST',
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
       credentials: 'omit',
       redirect: 'error',
-      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      signal,
       body: JSON.stringify({
         model: 'deepseek-flash', thinking: { type: 'disabled' }, safety_check: { level: 'high' },
         messages, max_tokens: maxTokens,
       }),
-    });
+    };
+    if (mobileInstall) response = await nativeCompletion(request);
+    else {
+      const timeout = AbortSignal.timeout(45_000);
+      request.signal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+      response = await fetchImpl(endpoint, request);
+    }
   } catch (error) {
     if (signal?.aborted) throw error;
     throw apiError('无法连接 DeepSeek，请检查网络后重试。', 503);

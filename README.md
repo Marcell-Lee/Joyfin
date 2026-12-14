@@ -1,10 +1,49 @@
 # 鱼悦读 · Joyfin
 
-**Find joy in every page.**
+鱼悦读是一款开源的本地阅读器。遇到读不懂的句子，点一下虚线就能看「会意」，也可以引用原文，接着问小鱼。关掉讲解，继续从刚才那一行往下读。
 
-鱼悦读是一个本机阅读和 AI 伴读工具。你可以导入 EPUB、MOBI 和 PDF，保存阅读进度和批注，也可以点正文虚线查看解读，或引用原文和小鱼继续聊。
+[下载安装包](#下载安装包) · [第一次使用](#第一次使用) · [配置自己的模型](#配置自己的模型) · [一键构建](#一键构建)
 
-## 立即试读
+![在《读懂一句话》中点击“市场扩大了，却未必提高企业的利润。”下方的虚线，查看句旁会意，再关闭讲解](docs/images/insight.gif)
+
+> 打开内置样书《读懂一句话》就能离线试读这段。默认讲解显示在聊天窗口。想看上图的效果，点阅读器顶部的鲸鱼，打开「伴读显示设置」，选择「句旁弹窗」。
+
+## 下载安装包
+
+| 平台 | 最新版 | 安装方式 |
+| --- | --- | --- |
+| macOS · Apple 芯片和 Intel | [下载 DMG](https://github.com/Marcell-Lee/Joyfin/releases/latest/download/Joyfin-macOS.dmg) | 打开磁盘映像，将 Joyfin 拖到「应用程序」。 |
+| Windows · x64 | [下载 EXE](https://github.com/Marcell-Lee/Joyfin/releases/latest/download/Joyfin-Windows.exe) | 双击安装到当前用户。 |
+| Android | [下载 APK](https://github.com/Marcell-Lee/Joyfin/releases/latest/download/Joyfin-Android.apk) | 在手机上打开已签名的安装包。请保持系统 WebView 为新版。 |
+| iPhone / iPad | [下载未签名 IPA](https://github.com/Marcell-Lee/Joyfin/releases/latest/download/Joyfin-iOS-unsigned.ipa) | 需要自行签名，无法直接点开安装。可用 Mac 按[真机安装说明](docs/installers.md#iphone-和-ipad)操作。 |
+
+桌面版尚未做 Apple 公证或 Windows 发布者认证，系统可能提示无法验证开发者。请确认下载来源并核对 [SHA-256 校验值](https://github.com/Marcell-Lee/Joyfin/releases/latest/download/SHA256SUMS)。[查看所有版本](https://github.com/Marcell-Lee/Joyfin/releases)
+
+## 第一次使用
+
+1. **打开样书**。书架上点《读懂一句话》，试着点一句带虚线的原文。无需注册，也无需密钥。
+2. **读自己的书**。从书架导入 EPUB、PDF、TXT、Markdown 或 Word（DOCX），也可以直接粘贴文章。桌面端还支持未加密的 MOBI。书架、进度和批注保存在当前设备，各端独立。
+3. **留下想法**。选中文字可以划线、写批注。配置自己的模型后，还可以引用这段文字向小鱼提问。回到书架，再打开书就能接着读。
+
+![书架示例，导入三首唐诗后与内置样书并排显示](docs/images/bookshelf.png)
+
+## 配置自己的模型
+
+**安装包不包含作者的 API Key，也不提供官方模型额度。** 阅读、批注和样书自带的讲解可以离线使用。生成新会意或与模型对话时，请使用自己的模型服务。
+
+- **macOS / Windows** 打开「我的 → 外观与模型 → 模型与连接」。选择接口模板和服务，填写自己的 API Key。使用兼容服务时，在高级设置里核对接口地址和模型名。
+- **Android / iOS** 打开「我的 → 外观与伴读 → AI 与伴读」，填入自己的 DeepSeek API Key。手机端默认关闭自动洞察，需要自动生成虚线时可在这里开启。
+
+点「测试连接」，成功后保存。密钥保存在当前设备，手机端使用应用内的本地存储。模型服务会收到生成所需的文字和对话上下文，费用计入你的账号。启用自动洞察后，翻页也可能触发请求。分享设备或备份前请清除密钥。
+
+## 一键构建
+
+维护者在 [GitHub Actions → 四端安装包](https://github.com/Marcell-Lee/Joyfin/actions/workflows/installers.yml) 选择 **Run workflow**，使用 main 分支即可同时构建四端。默认在检查通过后统一发布，取消发布选项可只构建。已登录 GitHub CLI 的维护者也可运行 `npm run build:installers`。
+
+[分平台构建、Android 签名与 iOS 真机安装](docs/installers.md)
+
+## 从源码运行
+
 
 1. 安装 **Node.js 24 或更新版本**。从源码目录打开终端。
 2. 运行：
@@ -29,7 +68,7 @@
 
 启用了访客阅读的托管版也可导入 PDF，文件与阅读记录存在当前浏览器。对这类私有文档，主动使用个人模型时才会发送所需的文字与对话上下文。
 
-## 配置 AI 和本机数据
+## 源码版的本机数据
 
 在「我的 → 外观与模型 → 模型与连接」配置自己的服务和 API Key。模型请求会发送所需的书籍片段与对话上下文，具体数据使用遵循你所选服务的条款。样书的内置解读可直接离线查看。
 

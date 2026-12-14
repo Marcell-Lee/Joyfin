@@ -1,0 +1,18 @@
+{
+  "name": "joyfin-desktop",
+  "productName": "Joyfin",
+  "version": "0.1.0",
+  "private": true,
+  "description": "鱼悦读 · 本机阅读与 AI 伴读",
+  "author": "Joyfin contributors",
+  "license": "MIT",
+  "main": "main.mjs",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  }
+}

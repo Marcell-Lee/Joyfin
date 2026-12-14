@@ -84,6 +84,8 @@ const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const maxFileSize = 40 * 1024 * 1024;
 const clientBuild = document.querySelector('meta[name="easy2read-build"]')?.content || '';
 const publicConfig = publicPreviewConfig();
+const guestReading = Boolean(publicConfig?.guestReading);
+const mobileInstall = Boolean(publicConfig?.mobileInstall);
 let publicGenerationAuthorized = false;
 let guestProgressError = '';
 if (publicConfig) document.documentElement.dataset.appMode = 'public-preview';
@@ -497,7 +499,7 @@ const publicAccount = publicConfig && !publicConfig.guestReading ? createPublicA
     active.manualSections?.clear();
   },
 }) : null;
-const guestGuide = publicConfig?.guestReading ? createGuestGuide({
+const guestGuide = guestReading && !mobileInstall ? createGuestGuide({
   onReplay: () => {
     me.close();
     void showShelf();
@@ -516,6 +518,10 @@ if (guestGuide) {
 }
 $('file').accept += ',' + additionalDocumentTypes;
 if (publicConfig) {
+  if (mobileInstall) {
+    $('nav-catalog').hidden = true;
+    $('me-guest-ai').querySelector('small').textContent = '个人 DeepSeek 密钥、连接测试和自动洞察范围';
+  }
   if (publicConfig.guestReading) {
     $('file').accept = '.epub,.pdf,application/epub+zip,application/pdf,' + additionalDocumentTypes;
     $('analyze-article').textContent = '继续';
@@ -1821,7 +1827,7 @@ function renderImport(session) {
   if (!isReviewingImport(session)) return;
   $('import-review-status').textContent = session.status;
   $('import-review-form').hidden = !session.draft || Boolean(session.existing);
-  $('import-background').hidden = Boolean(guestGuide || session.directImport);
+  $('import-background').hidden = Boolean(guestReading || session.directImport);
   for (const id of ['import-title', 'import-author', 'import-type', 'import-spoiler', 'confirm-import']) {
     $(id).disabled = session.busy || !session.draft;
   }
@@ -1936,11 +1942,11 @@ async function beginImport(file, articleMetadata) {
     if (!isReviewingImport(session)) return;
     if (converted) session.file = converted.file;
     const { book, ...source } = await inspectImport(session.file, converted?.metadata ?? articleMetadata,
-      { privateImport: Boolean(guestGuide), sample: !converted });
+      { privateImport: Boolean(guestReading), sample: !converted });
     if (!isReviewingImport(session)) { book.destroy(); return; }
     session.book = book;
     let hash = await crypto.subtle.digest('SHA-256', await session.file.arrayBuffer());
-    if (guestGuide) {
+    if (guestReading) {
       const privateId = new TextEncoder().encode('joyfin-guest-import:' +
         Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join(''));
       hash = await crypto.subtle.digest('SHA-256', privateId);
@@ -1950,7 +1956,7 @@ async function beginImport(file, articleMetadata) {
     session.source = { ...source, bookId };
     session.directImport = Boolean(converted || source.format === 'pdf');
     session.busy = false;
-    if (guestGuide || session.directImport) {
+    if (guestReading || session.directImport) {
       const books = await api('/api/books');
       if (!isReviewingImport(session)) return;
       const existing = books.find(book => book.id === bookId);
@@ -1961,7 +1967,8 @@ async function beginImport(file, articleMetadata) {
         if (!source.title) $('import-title-source').textContent = '请确认或填写标题。';
         $('import-author-source').textContent = source.author ? '来自文件信息。' : '作者可留空。';
         $('import-reason').textContent = '';
-        session.status = guestGuide ? '文档和阅读记录保存在当前浏览器。' : '请确认文档的书籍信息。';
+        session.status = mobileInstall ? '文档和阅读记录保存在本机。'
+          : guestReading ? '文档和阅读记录保存在当前浏览器。' : '请确认文档的书籍信息。';
       }
       return;
     }
@@ -1989,7 +1996,7 @@ async function confirmImport() {
   const savedDraft = session.draft;
   let analyzing = false;
   try {
-    if (!guestGuide && !session.directImport && (session.retryAnalysis || values.title !== savedDraft.title || values.author !== savedDraft.author)) {
+    if (!guestReading && !session.directImport && (session.retryAnalysis || values.title !== savedDraft.title || values.author !== savedDraft.author)) {
       analyzing = true;
       session.status = '正在根据确认的信息更新背景…';
       renderImport(session);
@@ -2002,7 +2009,7 @@ async function confirmImport() {
     session.saving = true;
     session.status = '正在保存到书架…';
     renderImport(session);
-    const record = guestGuide ? await saveGuestImportedBook(session.file, {
+    const record = guestReading ? await saveGuestImportedBook(session.file, {
       id: session.source.bookId, ...values, format: session.source.format,
       formatVersion: session.source.formatVersion, mediaType: session.source.mediaType,
       storageExt: session.source.extension.replace(/^\./, ''),
@@ -2023,8 +2030,8 @@ async function confirmImport() {
     else await openImportedRecord(session, record);
   } catch (error) {
     if (!isReviewingImport(session)) return;
-    session.retryAnalysis = !guestGuide && !session.directImport && (analyzing || error.status === 409);
-    session.status = guestGuide ? (error.message || '无法保存到当前浏览器，请重试。') : bookSettingsError(error);
+    session.retryAnalysis = !guestReading && !session.directImport && (analyzing || error.status === 409);
+    session.status = guestReading ? (error.message || '无法保存到当前浏览器，请重试。') : bookSettingsError(error);
   } finally {
     session.busy = false;
     session.saving = false;
@@ -2542,8 +2549,8 @@ function paintFishReply(session, row, turn, error, { feedback = false } = {}) {
     return;
   }
   row.content.textContent = error?.message || '回复已中断，可以重试。';
-  const configureGuestKey = guestGuide && error && guestBudgetBlocked(error);
-  if (configureGuestKey || (!guestGuide && error &&
+  const configureGuestKey = guestReading && error && guestBudgetBlocked(error);
+  if (configureGuestKey || (!guestReading && error &&
       (error.payload?.code === 'model_unconfigured' || /尚未配置|未配置模型/.test(error.message)))) {
     fishRetry(row, configureGuestKey ? guestModelConfigureLabel : '配置模型',
       configureGuestKey ? () => openMe('guest-ai', { preferPersonal: true }) : () => void openModelSettings());
@@ -2658,12 +2665,13 @@ function sendFishMessage(event) {
     $('fish-reference-status').textContent = '书前说明不参与 AI 分析。';
     return;
   }
-  const guestModelAvailable = guestGuide && guestModelAvailableFor(session);
+  const guestModelAvailable = guestReading && guestModelAvailableFor(session);
   const hasSource = Boolean(quote || contextReferences?.some(reference => reference.quote && reference.cfi));
-  if (guestGuide && !useExampleReply && ((!aboutChat && !hasSource) || !guestModelAvailable)) {
+  if (guestReading && !useExampleReply && ((!aboutChat && !hasSource) || !guestModelAvailable)) {
     $('fish-reference-status').textContent = guestModelAvailable
       ? '先引用一句原文，或点正文里的虚线，再提问。' : guestModelUnavailableText(session);
-    if (!guestModelAvailable && session.id !== 'sample') {
+    if (!guestModelAvailable && mobileInstall) openMe('guest-ai');
+    else if (!guestModelAvailable && session.id !== 'sample') {
       setStatus(guestModelUnavailableText(session), false, true, true);
     }
     return;
@@ -3816,7 +3824,7 @@ function relocate(session, detail, generate = true, delay = 180) {
   updateSupplementButton(session);
   session.shouldGenerate = !analysisExcluded && (session.shouldGenerate || generate);
   if (analysisExcluded) setPageLoading(session, false, session.loadingVersion);
-  else if (!session.catalogPreview && (!guestGuide || session.id === 'sample')) setPageLoading(session, true, version);
+  else if (!session.catalogPreview && (!guestReading || session.id === 'sample')) setPageLoading(session, true, version);
   const fraction = Math.min(1, Math.max(0, detail.fraction || 0));
   $('progress').textContent = Math.round(fraction * 100) + '%';
   $('chapter').textContent = detail.tocItem?.label || '';
@@ -3835,15 +3843,15 @@ function relocate(session, detail, generate = true, delay = 180) {
     if (analysisExcluded) return;
     if (imageOnly) {
       setPageLoading(session, false, version);
-      if (shouldGenerate && !guestGuide) scheduleSentencePrefetch(session, () => active === session && version === session.version);
+      if (shouldGenerate && !guestReading) scheduleSentencePrefetch(session, () => active === session && version === session.version);
       return;
     }
-    if (guestGuide && session.id !== 'sample') {
+    if (guestReading && session.id !== 'sample') {
       if (index != null) {
-        void markGuestChapter(session, index);
+        if (guestGuide) void markGuestChapter(session, index);
         scheduleGuestInsights(session, version, index, detail.range, shouldGenerate);
       }
-    } else if (!session.catalogPreview) void analyze(session, version, !guestGuide && shouldGenerate);
+    } else if (!session.catalogPreview) void analyze(session, version, !guestReading && shouldGenerate);
   }, delay);
 }
 
@@ -3870,12 +3878,12 @@ function saveLocation(session) {
         try {
           await sendJson(`/api/books/${session.id}/location`, 'PUT', latest, true);
           session.savedLocation = latest;
-          if (guestGuide) guestProgressError = '';
+          if (guestReading) guestProgressError = '';
         } catch {
           // The server may have stored the position before the response was lost.
           session.savedLocation = undefined;
           reportReaderFailure('reading_progress', session);
-          if (guestGuide) {
+          if (guestReading) {
             guestProgressError = '本次进度未保存。';
             if (active !== session && !$('shelf').hidden) $('shelf-status').textContent = guestProgressError;
           }
@@ -4021,23 +4029,25 @@ function requestSentencePage(session, targets, chapter, generate, refresh = fals
 }
 
 function guestModelAvailableFor(session, model = readGuestModel()) {
+  if (mobileInstall) return model.source === 'personal' && Boolean(model.key);
   return session.id !== 'sample' && (model.source === 'personal' ||
     (session.id === publicConfig.bookId && Boolean(publicConfig.generationUrl)));
 }
 
 function guestModelUnavailableText(session) {
+  if (mobileInstall) return '请在「我的 → 外观与伴读 → AI 与伴读」配置自己的 DeepSeek API Key。';
   return session.id !== 'sample' && session.id !== publicConfig.bookId
     ? '这本书可使用个人 API Key 进行 AI 伴读。' : '在线 AI 暂不可用，可以继续阅读。';
 }
 
 function scheduleGuestInsights(session, version, index, range, shouldGenerate) {
   const prefs = readGuestModel();
-  if (guestGuide.step || session.catalogPreview) return;
+  if (guestGuide?.step || session.catalogPreview) return;
   const controller = new AbortController();
   session.guestInsightAbort = controller;
   const signal = controller.signal;
   const isCurrent = () => session === active && version === session.version && !signal.aborted;
-  const generate = shouldGenerate && !session.record.guestImportedBook && prefs.automatic && guestModelAvailableFor(session, prefs);
+  const generate = shouldGenerate && (mobileInstall || !session.record.guestImportedBook) && prefs.automatic && guestModelAvailableFor(session, prefs);
   const chapter = session.view.getTOCItem(index, range)?.label?.slice(0, 180);
   const processRange = async (visible, requestGeneration) => {
     const targets = pageSentenceTargets(session.view, index, visible, { spoilerFree: session.spoilerFree });
@@ -4901,7 +4911,7 @@ function renderShelf() {
         button.getAttribute('aria-label')?.startsWith('红楼梦'));
     guestGuide.shelf(guestBook);
   }
-  if (!publicConfig || guestGuide) {
+  if (!publicConfig || guestReading) {
     shelfCovers.mount(shelfBooks.filter(book => !book.catalogCover && (!publicConfig || book.guestImportedBook)),
       $('books'), () => !$('shelf').hidden);
   }
@@ -5676,9 +5686,10 @@ function resolveReaderProfilePrompt(value) {
 }
 
 async function ensureReaderProfileForGeneration() {
-  if (guestGuide) {
+  if (guestReading) {
     if (guestModelAvailableFor(active)) return true;
-    setStatus(guestModelUnavailableText(active), false, active.id !== 'sample', true);
+    if (mobileInstall) openMe('guest-ai');
+    else setStatus(guestModelUnavailableText(active), false, active.id !== 'sample', true);
     return false;
   }
   if (publicConfig) {
@@ -5761,7 +5772,7 @@ async function loadMeModelSummary() {
   }
 }
 
-const guestModelSettings = guestGuide ? createGuestModelSettings({
+const guestModelSettings = guestReading ? createGuestModelSettings({
   panel: $('me-guest-ai-panel'),
   load: () => {
     const { key, ...settings } = readGuestModel();
@@ -5769,11 +5780,16 @@ const guestModelSettings = guestGuide ? createGuestModelSettings({
   },
   save: saveGuestModel,
   test: ({ key, signal }) => testGuestModel(key || readGuestModel().key, { signal }),
+  personalOnly: mobileInstall,
   officialAvailable: Boolean(publicConfig.generationUrl),
   onChange: () => {
     if (!active) return;
     clearTimeout(active.guestInsightTimer);
     active.guestInsightAbort?.abort();
+    if (mobileInstall) {
+      $('fish-reference-status').textContent = '';
+      if (active.location) relocate(active, active.location, true, 0);
+    }
   },
 }) : null;
 if (guestModelSettings) $('me-guest-ai-entry').hidden = false;
@@ -5812,7 +5828,7 @@ function openMe(view = 'overview', { preferPersonal = false } = {}) {
     $('me-settings').querySelector('strong').textContent = label;
     $('app-settings-title').textContent = label;
     $('app-settings-title').nextElementSibling.textContent = guestModelSettings
-      ? '调整当前浏览器的外观、模型和自动洞察。' : '调整当前设备上的显示外观。';
+      ? '调整当前设备的外观、模型和自动洞察。' : '调整当前设备上的显示外观。';
   }
   syncApplicationAppearance();
   showMeView(view, { focus: false, preferPersonal });
