@@ -99,23 +99,26 @@ struct Index {
   }
 
   build() {
-    Web({ src: HOME, controller: this.controller })
-      .width('100%')
-      .height('100%')
-      .javaScriptAccess(true)
-      .domStorageAccess(true)
-      .databaseAccess(true)
-      .fileAccess(false)
-      .multiWindowAccess(false)
-      .onOverrideUrlLoading((request: WebResourceRequest) => {
-        const url = request.getRequestUrl();
-        if (!request.isMainFrame()) return !localFrame(url);
-        return url !== HOME && !url.startsWith(HOME + '#');
-      })
-      .onInterceptRequest((event: OnInterceptRequestEvent) => this.readResource(event.request))
-      .onShowFileSelector((event: OnShowFileSelectorEvent) => {
-        this.pickDocument(event.result);
-        return true;
-      })
+    Column() {
+      Web({ src: HOME, controller: this.controller })
+        .width('100%')
+        .height('100%')
+        .javaScriptAccess(true)
+        .domStorageAccess(true)
+        .databaseAccess(true)
+        .fileAccess(false)
+        .multiWindowAccess(false)
+        .onOverrideUrlLoading((request: WebResourceRequest) => {
+          const url = request.getRequestUrl();
+          if (!request.isMainFrame()) return !localFrame(url);
+          return url !== HOME && !url.startsWith(HOME + '#');
+        })
+        // API 18 declares a response, but defines null as pass-through at runtime.
+        .onInterceptRequest((event: OnInterceptRequestEvent) => this.readResource(event.request)!)
+        .onShowFileSelector((event: OnShowFileSelectorEvent) => {
+          this.pickDocument(event.result);
+          return true;
+        })
+    }.width('100%').height('100%')
   }
 }
