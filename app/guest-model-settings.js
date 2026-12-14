@@ -1,4 +1,6 @@
-import { guestInsightMaxPages } from './guest-model.js';
+import {
+  defaultGuestEndpoint, defaultGuestModelName, guestInsightMaxPages, normalizeGuestEndpoint,
+} from './guest-model.js';
 
 export function createGuestModelSettings({
   panel,
@@ -17,6 +19,11 @@ export function createGuestModelSettings({
   const personal = source.querySelector('[value="personal"]');
   const personalSettings = $('guest-model-personal');
   const key = $('guest-model-key');
+  const url = $('guest-model-url');
+  const name = $('guest-model-name');
+  const reset = $('guest-model-reset');
+  const keyHelp = $('guest-model-key-help');
+  const defaultKeyHelp = '密钥仅保存在本机。原文和对话会直接发给你选择的服务商，使用你的额度。';
   const testButton = $('guest-model-test');
   const clearButton = $('guest-model-clear');
   const insights = $('guest-model-insights');
@@ -36,13 +43,25 @@ export function createGuestModelSettings({
   let ready = false;
   let busy = false;
   let hasKey = false;
+  let savedUrl;
+  let lastUrl;
+  let discardedKey = false;
   let clearKey = false;
   let pendingSave;
   let connectionTest;
   if (personalOnly) {
     source.hidden = true;
-    $('guest-model-key-help').textContent =
-      '密钥保存在本机。AI 直接连接 DeepSeek，使用你的额度，发送所需的原文和对话。移除密钥后仍可离线阅读。';
+    $('guest-model-connection').hidden = false;
+    $('guest-model-legend').textContent = '我的模型';
+    $('guest-model-key-label').textContent = 'API Key';
+    $('guest-model-key-label').classList.remove('visually-hidden');
+    keyHelp.textContent = defaultKeyHelp;
+    reset.addEventListener('click', () => {
+      if (!ready || busy) return;
+      url.value = defaultGuestEndpoint;
+      name.value = defaultGuestModelName;
+      updated();
+    });
   } else if (!officialAvailable) {
     $('guest-official-model-help').textContent = '当前站点未开放官方模型';
   }
@@ -52,14 +71,29 @@ export function createGuestModelSettings({
     status.dataset.state = error ? 'error' : '';
   }
 
+  function endpoint() {
+    try { return normalizeGuestEndpoint(url.value); }
+    catch { return null; }
+  }
+
+  function connection() {
+    return personalOnly ? { url: url.value.trim(), name: name.value.trim() } : {};
+  }
+
   function renderControls() {
     const personalSelected = personal.checked;
-    const privateKeyAvailable = Boolean(key.value.trim()) || hasKey && !clearKey;
+    const canReuse = hasKey && !clearKey && (!personalOnly || Boolean(savedUrl) && endpoint() === savedUrl);
+    const privateKeyAvailable = Boolean(key.value.trim()) || canReuse;
+    if (personalOnly) {
+      keyHelp.textContent = (hasKey || discardedKey) && !canReuse && !clearKey && !key.value.trim()
+        ? '接口地址已更改，请填写新地址对应的密钥。原密钥不会发往新地址。'
+        : defaultKeyHelp;
+    }
     const canUseAutomatic = personalSelected || officialAvailable && allowOfficialAutomatic;
     source.disabled = insights.disabled = !ready || busy;
     personalSettings.hidden = !personalSelected;
     personalSettings.disabled = !ready || busy || !personalSelected;
-    key.placeholder = hasKey && !clearKey ? '已保存，留空沿用' : '粘贴你的 API Key';
+    key.placeholder = canReuse ? '已保存，留空沿用' : '粘贴你的 API Key';
     clearButton.hidden = !hasKey || clearKey;
     testButton.disabled = !privateKeyAvailable;
     automatic.disabled = !canUseAutomatic;
@@ -74,6 +108,13 @@ export function createGuestModelSettings({
     official.checked = !personal.checked;
     hasKey = Boolean(saved.hasKey ?? saved.key);
     key.value = '';
+    if (personalOnly) {
+      url.value = saved.url ?? defaultGuestEndpoint;
+      name.value = saved.name ?? defaultGuestModelName;
+      savedUrl = endpoint();
+      discardedKey = false;
+      lastUrl = url.value;
+    }
     clearKey = false;
     automatic.checked = saved.automatic === true;
     previous.value = String(saved.previous ?? 0);
@@ -110,11 +151,18 @@ export function createGuestModelSettings({
     }
   }
 
-  form.addEventListener('input', () => {
+  function updated() {
+    const changed = personalOnly && lastUrl !== url.value;
+    if (changed) {
+      if (key.value.trim()) discardedKey = true;
+      lastUrl = url.value;
+      key.value = '';
+    }
     if (key.value.trim()) clearKey = false;
     showStatus(clearKey ? '保存设置后移除个人密钥。' : '');
     renderControls();
-  });
+  }
+  form.addEventListener('input', updated);
 
   clearButton.addEventListener('click', () => {
     if (busy || !hasKey) return;
@@ -133,11 +181,11 @@ export function createGuestModelSettings({
     const controller = new AbortController();
     connectionTest = controller;
     busy = true;
-    showStatus('正在连接 DeepSeek…');
+    showStatus(personalOnly ? '正在测试连接…' : '正在连接 DeepSeek…');
     renderControls();
     try {
-      await test({ key: key.value.trim(), signal: controller.signal });
-      if (revision === current) showStatus('DeepSeek 连接成功。');
+      await test({ ...connection(), key: key.value.trim(), signal: controller.signal });
+      if (revision === current) showStatus(personalOnly ? '连接成功。' : 'DeepSeek 连接成功。');
     } catch (error) {
       if (revision === current) showStatus(error.message || '连接失败，请重试。', true);
     } finally {
@@ -154,6 +202,7 @@ export function createGuestModelSettings({
     if (saveButton.disabled) return;
     const current = revision;
     const draft = {
+      ...connection(),
       source: personal.checked ? 'personal' : 'official',
       key: personal.checked ? key.value.trim() : '',
       clearKey,

@@ -16,9 +16,10 @@ for (const harmonyOS of [false, true]) test((harmonyOS ? '鸿蒙' : 'Capacitor')
     await buildMobile({ harmonyOS, outputDir: join(folder, 'mobile'), allowExternalOutput: true });
     server = await servePublicBuild(join(folder, 'mobile'));
     page.on('pageerror', error => errors.push(error.message));
+    const customUrl = 'https://model.example/v1/chat/completions';
     const reply = options => {
       requests.push(options);
-      if (options.headers.Authorization !== 'Bearer fake-personal') return { status: 401, data: {} };
+      if (options.headers.Authorization !== (options.url === customUrl ? 'Bearer fake-other' : 'Bearer fake-personal')) return { status: 401, data: {} };
       const automatic = options.data.messages.at(-1).content.includes('JSON 对象');
       const content = automatic ? '{"notes":[{"index":0,"explanation":"导入的会意"}]}' : '来自个人模型的答复。';
       return { status: 200, data: { choices: [{ message: { content } }] } };
@@ -27,7 +28,7 @@ for (const harmonyOS of [false, true]) test((harmonyOS ? '鸿蒙' : 'Capacitor')
       const request = route.request();
       const url = request.url();
       if (url.startsWith(server.address)) return route.continue();
-      if (harmonyOS && url === 'https://api.deepseek.com/chat/completions' && request.method() === 'POST') {
+      if (harmonyOS && [customUrl, 'https://api.deepseek.com/chat/completions'].includes(url) && request.method() === 'POST') {
         const response = reply({ url, headers: { Authorization: request.headers().authorization }, data: request.postDataJSON() });
         return route.fulfill({ status: response.status, json: response.data,
           headers: { 'Access-Control-Allow-Origin': '*' } });
@@ -80,6 +81,11 @@ for (const harmonyOS of [false, true]) test((harmonyOS ? '鸿蒙' : 'Capacitor')
     await expect(page.locator('#guest-model-save')).toBeDisabled();
     await expect(automatic).not.toBeChecked();
     expect(requests).toHaveLength(0);
+    const url = page.locator('#guest-model-url');
+    const model = page.locator('#guest-model-name');
+    await expect(url).toHaveValue('https://api.deepseek.com/chat/completions');
+    await expect(model).toHaveValue('deepseek-flash');
+    await model.fill('deepseek-v4-pro');
     await key.fill('fake-invalid');
     await page.locator('#guest-model-test').click();
     await expect(page.locator('#guest-model-status')).toContainText('未接受');
@@ -94,6 +100,20 @@ for (const harmonyOS of [false, true]) test((harmonyOS ? '鸿蒙' : 'Capacitor')
     await page.goto(server.address);
     await openSettings();
     await expect(key).toHaveAttribute('placeholder', '已保存，留空沿用');
+    await expect(model).toHaveValue('deepseek-v4-pro');
+    expect(requests.every(req => req.data.model === 'deepseek-v4-pro')).toBe(true);
+    await url.fill(customUrl);
+    await model.fill('custom-chat');
+    await expect(page.locator('#guest-model-test')).toBeDisabled();
+    await key.fill('fake-other');
+    await page.locator('#guest-model-test').click();
+    await expect(page.locator('#guest-model-status')).toContainText('连接成功');
+    await page.locator('#close-me').click();
+    await openSettings();
+    await expect(url).toHaveValue('https://api.deepseek.com/chat/completions');
+    await url.fill(customUrl);
+    await model.fill('custom-chat');
+    await key.fill('fake-other');
     await automatic.check();
     await save();
     await page.locator('#shelf-import-toggle').click();
@@ -104,13 +124,25 @@ for (const harmonyOS of [false, true]) test((harmonyOS ? '鸿蒙' : 'Capacitor')
     await expect(page.locator('#import-title')).toHaveValue('个人书库');
     await page.locator('#confirm-import').click();
     await expect.poll(marked).toBe(true);
-    expect(requests.length).toBeGreaterThan(3);
-    for (const options of requests) {
-      expect(options.url).toBe('https://api.deepseek.com/chat/completions');
+    expect(requests.length).toBeGreaterThan(4);
+    for (const options of requests.slice(3)) {
+      expect(options.url).toBe(customUrl);
+      expect(options.data.model).toBe('custom-chat');
+      expect(options.data.thinking).toBeUndefined();
       if (!harmonyOS) expect(options.disableRedirects).toBe(true);
     }
     await page.reload();
     await expect.poll(marked).toBe(true);
+    await page.goto(server.address);
+    await openSettings();
+    await expect(url).toHaveValue(customUrl);
+    await expect(model).toHaveValue('custom-chat');
+    await expect(key).toHaveValue('');
+    await model.fill('another-model');
+    await automatic.uncheck();
+    await save();
+    await page.locator('#books').getByRole('button', { name: /^个人书库/ }).click();
+    await expect.poll(marked).toBe(false);
     await page.goto(server.address);
     await openSettings();
     await page.locator('#guest-model-clear').click();

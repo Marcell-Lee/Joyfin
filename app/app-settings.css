@@ -587,7 +587,10 @@ body[data-app-scheme="dark"]:not(:has(#shelf:not([hidden]))):not(:has(#catalog:n
   padding: 0;
   accent-color: var(--model-accent);
 }
-#guest-model-key, .guest-model-range select {
+#guest-model-connection:not([hidden]) { display: grid; min-width: 0; gap: 7px; }
+#guest-model-connection label, #guest-model-key-label { font-size: 13px; font-weight: 600; }
+#me #guest-model-reset { color: var(--model-accent); padding: 4px; font-size: 13px; min-height: 36px; }
+#guest-model-connection input, #guest-model-key, .guest-model-range select {
   min-width: 0;
   min-height: 42px;
   border: 1px solid var(--model-edge);

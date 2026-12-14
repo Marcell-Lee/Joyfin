@@ -55,20 +55,24 @@ test('desktop model probes and generation require a personal key even for custom
   process.versions.electron = 'test';
   process.env.EASY2READ_MODEL_KEY = 'ignored-test-key';
   t.after(async () => {
+    await new Promise(resolve => server.close(resolve));
+    closeDatabase();
     delete process.versions.electron;
     for (const key of Object.keys(process.env)) if (/^EASY2READ_/i.test(key)) delete process.env[key];
     Object.assign(process.env, oldEnv);
     await rm(profile, { recursive: true, force: true });
   });
-  const { handleRequest } = await import('../server.mjs');
+  const { handleRequest, closeDatabase } = await import('../server.mjs');
   const server = createServer((req, res) => handleRequest(req, res, server.address().port));
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  t.after(() => server.close());
   const base = 'http://127.0.0.1:' + server.address().port;
   const { version } = await (await fetch(base + '/api/health')).json();
   const settings = '/api/model-settings';
-  assert.equal((await (await fetch(base + settings)).json()).hasKey, false);
+  const defaults = await (await fetch(base + settings)).json();
+  assert.deepEqual(defaults, {
+    url: 'https://api.deepseek.com/chat/completions', name: 'deepseek-flash', protocol: 'chat', hasKey: false,
+  });
   const send = (path, value, method = 'POST') => fetch(base + path, {
     method, headers: { origin: base, 'Content-Type': 'application/json', 'X-Easy2Read-Build': version },
     body: JSON.stringify(value),

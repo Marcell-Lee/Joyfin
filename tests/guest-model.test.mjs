@@ -24,3 +24,16 @@ test('personal DeepSeek chat includes the selected original and context as refer
   }] });
   assert.deepEqual(messages.slice(2), [...payload.history, { role: 'user', content: payload.message }]);
 });
+
+test('hosted model ignores installed-only endpoint and model overrides', async () => {
+  const request = { key: 'fake', url: 'https://example.org/chat/completions', name: 'custom' };
+  await generateGuestModel('fish-chat', { message: '测试' }, request, {
+    fetchImpl: async (url, options) => {
+      assert.equal(url, 'https://api.deepseek.com/chat/completions');
+      const body = JSON.parse(options.body);
+      assert.equal(body.model, 'deepseek-flash');
+      assert.deepEqual(body.thinking, { type: 'disabled' });
+      return Response.json({ choices: [{ message: { content: '可以' } }] });
+    },
+  });
+});

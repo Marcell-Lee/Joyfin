@@ -2,7 +2,7 @@ import {
   addGuestBook, guestBookApi, guestBooks, guestProfile, readGuestImportedBook, readGuestImportedFile,
   readGuestInsights, removeGuestBook, removeGuestImportedBook, saveGuestImportedBook, saveGuestInsights, saveGuestSupplement,
 } from './guest-reading.js';
-import { generateGuestModel, readGuestModel } from './guest-model.js';
+import { defaultGuestEndpoint, defaultGuestModelName, generateGuestModel, readGuestModel } from './guest-model.js';
 
 export function publicPreviewConfig() {
   const mode = document.querySelector('meta[name="easy2read-mode"]')?.content;
@@ -313,7 +313,10 @@ function sharedGuestInsights(config, bookId) {
 
 async function guestInsights(config, model, bookId, body, { signal, onBatch } = {}) {
   const targets = (body?.targets ?? []).filter(target => target.anchors?.[0]?.quote?.length <= 2000);
-  const source = bookId === config.bookId ? model.source : 'personal';
+  // Keep the original DeepSeek cache and isolate other providers without storing credentials.
+  const custom = config.mobileInstall && (model.url !== defaultGuestEndpoint || model.name !== defaultGuestModelName);
+  const source = custom ? 'personal:' + await publicHash([model.url, model.name])
+    : bookId === config.bookId ? model.source : 'personal';
   const shared = source === 'official' && targets.length ? sharedGuestInsights(config, bookId) : undefined;
   const cached = await readGuestInsights(bookId, source, targets, shared);
   if (!body.generate) return { state: 'ready', sentences: cached };
@@ -322,7 +325,7 @@ async function guestInsights(config, model, bookId, body, { signal, onBatch } = 
   for (let offset = 0; offset < candidates.length; offset += guestInsightBatch) {
     signal?.throwIfAborted();
     const batch = candidates.slice(offset, offset + guestInsightBatch);
-    const requestKey = JSON.stringify([bookId, model.source, batch.map(target => target.cfi), Boolean(onBatch)]);
+    const requestKey = JSON.stringify([bookId, source, batch.map(target => target.cfi), Boolean(onBatch)]);
     let job = guestInsightJobs.get(requestKey);
     if (!job || job.signal?.aborted) {
       const selected = batch.map(({ id, cfi, anchors }) => ({
@@ -332,7 +335,7 @@ async function guestInsights(config, model, bookId, body, { signal, onBatch } = 
       const entry = { signal };
       entry.promise = Promise.resolve().then(() => generateGuestBatch(() => guestGenerate(config, model,
         'sentence-supplements', bookId, { targets: selected }, signal), signal, Boolean(onBatch)))
-        .then(result => saveGuestInsights(bookId, model.source, batch, result.sentences ?? []))
+        .then(result => saveGuestInsights(bookId, source, batch, result.sentences ?? []))
         .finally(() => {
           if (guestInsightJobs.get(requestKey) === entry) guestInsightJobs.delete(requestKey);
         });

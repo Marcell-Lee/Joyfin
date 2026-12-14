@@ -114,10 +114,12 @@ const documentFormats = {
     storageExt: 'mobi',
   },
 };
-const defaultModel = {
+const defaultModel = desktopInstall ? {
+  url: 'https://api.deepseek.com/chat/completions', name: 'deepseek-flash', protocol: 'chat', apiKey: '',
+} : {
   url: process.env.EASY2READ_MODEL_URL?.trim() || openCodeGoModelEndpoint,
   name: process.env.EASY2READ_MODEL_NAME?.trim() || openCodeGoModelName,
-  apiKey: desktopInstall ? '' : process.env.EASY2READ_MODEL_KEY?.trim() || '',
+  apiKey: process.env.EASY2READ_MODEL_KEY?.trim() || '',
 };
 const paragraphCandidateJsonSchema = {
   name: 'paragraph_candidates',
@@ -464,7 +466,7 @@ if (!db.prepare('PRAGMA table_info(model_settings)').all().some(column => column
 const getModel = db.prepare('SELECT url, name, api_key AS apiKey, protocol FROM model_settings WHERE id = 1');
 const putModel = db.prepare('INSERT OR REPLACE INTO model_settings (id, url, name, api_key, protocol) VALUES (1, ?, ?, ?, ?)');
 const modelMigrationKey = 'model_default_opencode_v1';
-if (!db.prepare('SELECT value FROM app_meta WHERE key = ?').get(modelMigrationKey)) {
+if (!desktopInstall && !db.prepare('SELECT value FROM app_meta WHERE key = ?').get(modelMigrationKey)) {
   db.exec('BEGIN IMMEDIATE');
   try {
     db.prepare(`UPDATE model_settings SET url = ?, name = ?, api_key = ''
@@ -3320,6 +3322,10 @@ async function serve(res, path, mediaType = mime[extname(path)]) {
   res.on('close', () => stream.destroy());
   stream.on('error', () => res.destroy());
   stream.pipe(res);
+}
+
+export function closeDatabase() {
+  db.close();
 }
 
 export async function handleRequest(req, res, port = configuredPort) {

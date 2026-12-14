@@ -519,7 +519,7 @@ if (guestGuide) {
 $('file').accept += ',' + additionalDocumentTypes;
 if (publicConfig) {
   if (mobileInstall) {
-    $('me-guest-ai').querySelector('small').textContent = '个人 DeepSeek 密钥、连接测试和自动洞察范围';
+    $('me-guest-ai').querySelector('small').textContent = '模型、接口地址、个人密钥和自动洞察范围';
   }
   if (publicConfig.guestReading) {
     $('file').accept = '.epub,.pdf,application/epub+zip,application/pdf,' + additionalDocumentTypes;
@@ -3772,9 +3772,13 @@ function renderParagraphNotes(session, index = null, isCurrent = () => true) {
   });
 }
 
-function clearMarks(session) {
-  const items = [...session.items.values()];
-  session.items.clear();
+function clearMarks(session, automaticOnly = false) {
+  const items = [];
+  for (const [key, item] of session.items) {
+    if (automaticOnly && item.origin !== 'auto') continue;
+    items.push(item);
+    session.items.delete(key);
+  }
   const remove = () => Promise.all(items.map(item => {
     const key = item.markKey || supplementMarkKey(item);
     return session.view.deleteAnnotation({ value: item.cfi, key }).catch(console.error);
@@ -4034,7 +4038,7 @@ function guestModelAvailableFor(session, model = readGuestModel()) {
 }
 
 function guestModelUnavailableText(session) {
-  if (mobileInstall) return '请在「我的 → 外观与伴读 → AI 与伴读」配置自己的 DeepSeek API Key。';
+  if (mobileInstall) return '请在「我的 → 外观与伴读 → AI 与伴读」配置自己的模型和 API Key。';
   return session.id !== 'sample' && session.id !== publicConfig.bookId
     ? '这本书可使用个人 API Key 进行 AI 伴读。' : '在线 AI 暂不可用，可以继续阅读。';
 }
@@ -5777,8 +5781,19 @@ const guestModelSettings = guestReading ? createGuestModelSettings({
     const { key, ...settings } = readGuestModel();
     return { ...settings, hasKey: Boolean(key) };
   },
-  save: saveGuestModel,
-  test: ({ key, signal }) => testGuestModel(key || readGuestModel().key, { signal }),
+  save: draft => {
+    const previous = readGuestModel();
+    const saved = saveGuestModel(draft);
+    if (mobileInstall && active && (previous.url !== saved.url || previous.name !== saved.name)) {
+      clearMarks(active, true);
+      for (const [key, notes] of active.paragraphNotes) {
+        if (notes.some(note => note.origin === 'auto')) active.paragraphNotes.delete(key);
+      }
+      active.prefetchedPages = null;
+    }
+    return saved;
+  },
+  test: ({ key, ...options }) => testGuestModel(key, options),
   personalOnly: mobileInstall,
   officialAvailable: Boolean(publicConfig.generationUrl),
   onChange: () => {
@@ -5787,7 +5802,7 @@ const guestModelSettings = guestReading ? createGuestModelSettings({
     active.guestInsightAbort?.abort();
     if (mobileInstall) {
       $('fish-reference-status').textContent = '';
-      if (active.location) relocate(active, active.location, true, 0);
+      if (active.location) relocate(active, { ...active.location, reason: 'model-change' }, true, 0);
     }
   },
 }) : null;
@@ -6010,7 +6025,10 @@ $('model-settings-button').onclick = () => {
 };
 $('close-settings').onclick = () => modelSettings.close();
 $('clear-model-key').onchange = setModelKeyHint;
-$('model-url').oninput = syncModelChoices;
+$('model-url').oninput = () => {
+  $('model-key').value = '';
+  syncModelChoices();
+};
 for (const id of Object.keys(modelTemplateNames)) {
   $('model-template-' + id).onclick = () => chooseModelTemplate(id);
 }

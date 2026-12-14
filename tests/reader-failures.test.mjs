@@ -9,10 +9,13 @@ import { createHostedServer } from '../hosted/server.mjs';
 
 const directory = await mkdtemp(join(tmpdir(), 'easy2read-reader-failures-'));
 process.env.EASY2READ_DATA_DIR = directory;
-const { handleRequest } = await import('../server.mjs');
+const { handleRequest, closeDatabase } = await import('../server.mjs');
 const endpoint = '/api/reader-failures';
 
-test.after(() => rm(directory, { recursive: true, force: true }));
+test.after(async () => {
+  closeDatabase();
+  await rm(directory, { recursive: true, force: true });
+});
 
 async function start(t, server) {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));

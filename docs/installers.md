@@ -65,4 +65,4 @@ HarmonyOS 5.1（API 18）及以上的手机和电脑共用 `Joyfin-HarmonyOS-uns
 
 命令行构建请使用 [华为命令行工具](https://developer.huawei.com/consumer/en/doc/doccenter-deveco-studio/ide-command-line-building-app/)、JDK 17、Python 3 和 Node.js 24。设置 `COMMANDLINE_TOOL_DIR` 指向解压后的 `command-line-tools` 目录，或保证 `ohpm` 和 `hvigorw` 在 PATH 中。用干净的未签名工程运行 `npm run build:harmony`，输出在 `dist/installers/`。构建会检查 HAP 中的手机与电脑声明、权限、ArkTS 程序和离线文件。
 
-鸿蒙版使用 ArkUI 和 ArkWeb 运行随包提供的阅读器。无需配置即可查看内置样书的会意。点「我的 → 外观与伴读 → AI 与伴读」填写自己的 DeepSeek API Key。测试连接、生成或提问时，ArkWeb 通过 HTTPS 直接访问 DeepSeek。没有作者模型额度。
+鸿蒙版使用 ArkUI 和 ArkWeb 运行随包提供的阅读器。无需配置即可查看内置样书的会意。点「我的 → 外观与伴读 → AI 与伴读」填写自己的 API Key。默认使用 DeepSeek，也可以修改模型名和完整 HTTPS 聊天接口地址。测试连接、生成或提问时，ArkWeb 直接访问所选服务，服务需允许来自 https://joyfin.invalid 的跨域请求。没有作者模型额度。

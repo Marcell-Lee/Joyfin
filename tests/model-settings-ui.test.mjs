@@ -246,3 +246,11 @@ test('reset restores the form and shelf setting, and can be retried after failur
   assert.match(ui.$('book-settings-status').textContent, /已恢复/);
   assert.equal(reset.disabled, false);
 });
+
+test('manual desktop endpoint edits discard a typed key', () => {
+  const ui = setup();
+  ui.$('model-key').value = 'unsaved-test';
+  ui.$('model-url').value = 'https://model.example/chat/completions';
+  ui.$('model-url').oninput();
+  assert.equal(ui.$('model-key').value, '');
+});

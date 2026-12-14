@@ -656,9 +656,19 @@
             </div>
           </fieldset>
           <fieldset id="guest-model-personal" class="guest-model-section" hidden disabled>
-            <legend>DeepSeek API Key</legend>
-            <input id="guest-model-key" type="password" maxlength="512" autocomplete="off" spellcheck="false" autocapitalize="none" aria-labelledby="guest-model-key-label" aria-describedby="guest-model-key-help" placeholder="粘贴你的 API Key">
+            <legend id="guest-model-legend">DeepSeek API Key</legend>
+            <div id="guest-model-connection" hidden>
+              <div class="me-field-heading">
+                <label for="guest-model-url">接口地址</label>
+                <button id="guest-model-reset" type="button">恢复 DeepSeek 默认值</button>
+              </div>
+              <input id="guest-model-url" type="url" inputmode="url" maxlength="1024" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="https://…/v1/chat/completions" aria-describedby="guest-model-url-help">
+              <p class="app-setting-help" id="guest-model-url-help">支持兼容 OpenAI 的 HTTPS 接口，请填写完整的聊天地址。</p>
+              <label for="guest-model-name">模型名称</label>
+              <input id="guest-model-name" type="text" maxlength="200" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="服务商提供的模型名称">
+            </div>
             <label id="guest-model-key-label" class="visually-hidden" for="guest-model-key">DeepSeek API Key</label>
+            <input id="guest-model-key" type="password" maxlength="512" autocomplete="off" spellcheck="false" autocapitalize="none" aria-labelledby="guest-model-key-label" aria-describedby="guest-model-key-help" placeholder="粘贴你的 API Key">
             <p id="guest-model-key-help" class="app-setting-help">Key 保存在当前浏览器，切回官方模型时仍会保留。</p>
             <div class="guest-model-actions">
               <button id="guest-model-test" type="button">测试连接</button>

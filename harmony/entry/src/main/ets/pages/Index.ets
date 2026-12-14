@@ -4,7 +4,9 @@ import { picker } from '@kit.CoreFileKit';
 
 const ROOT = 'https://joyfin.invalid/';
 const HOME = ROOT + 'index.html';
-const COMPLETIONS = 'https://api.deepseek.com/chat/completions';
+function modelEndpoint(url: string): boolean {
+  return !url.startsWith(ROOT) && /^https:\/\/[^\/?#@\s]+(?:\/[^?#]*)?\/chat\/completions\/?$/.test(url);
+}
 
 const CATALOG = 'https://joyfin.jiale888.online';
 const ONLINE = ROOT + 'online/';
@@ -80,7 +82,7 @@ function response(status: number, mime: string, data: ArrayBuffer): WebResourceR
   resource.setResponseHeader([
     { headerKey: 'Cache-Control', headerValue: 'no-store' },
     { headerKey: 'Content-Security-Policy',
-      headerValue: "connect-src 'self' blob: data: https://api.deepseek.com/chat/completions; object-src 'none'" }
+      headerValue: "connect-src 'self' blob: data: https:; object-src 'none'" }
   ]);
   resource.setResponseData(data);
   return resource;
@@ -104,7 +106,7 @@ struct Index {
         }
       }
       if (localFrame(url) || url.startsWith('data:') ||
-        (url === COMPLETIONS && (method === 'OPTIONS' || method === 'POST'))) {
+        (modelEndpoint(url) && (method === 'OPTIONS' || method === 'POST'))) {
         return null;
       }
     }
