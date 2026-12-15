@@ -27,6 +27,7 @@ async function recordShelf(page) {
     await page.locator('#reader-home').click();
     await expect(page.locator('#books').getByRole('button', { name: new RegExp('^' + title) })).toBeVisible();
   }
+  await page.locator('#app-page-view').evaluate(el => { el.scrollTop = 0; });
   await page.mouse.move(5, 5);
   await page.screenshot({ path: join(output, 'bookshelf.png'), animations: 'disabled' });
 }
@@ -114,7 +115,7 @@ try {
   await isolateBrowser(work, AbortSignal.timeout(120_000), async url => {
     const browser = await chromium.launch();
     try {
-      const page = await browser.newPage({ viewport: { width: 1000, height: 564 } });
+      const page = await browser.newPage({ viewport: { width: 1120, height: 938 } });
       await page.route(/^https?:/, route => new URL(route.request().url()).origin === url
         ? route.continue() : route.abort());
       await page.addInitScript(() => {

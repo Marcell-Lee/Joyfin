@@ -99,6 +99,7 @@ function harness(catalogBooks, shelfBooks = [], { publicPreview = false, publicC
   const root = element('main');
   const elements = new Map();
   for (const id of [
+    'catalog-quick-categories', 'catalog-members', 'catalog-results',
     'catalog-search', 'catalog-category-options', 'catalog-language-options',
     'catalog-dynasty', 'catalog-active-filters', 'catalog-clear', 'catalog-sort',
     'catalog-filter-toggle', 'catalog-filter-panel', 'catalog-filter-backdrop',
@@ -255,6 +256,60 @@ test('catalog searches title, author and aliases, intersects filters and resets'
   assert.equal(run.elements.get('#catalog-books').children.length, 31);
   assert.equal(run.elements.get('#catalog-active-filters').children.length, 0);
   assert.equal(run.elements.get('#catalog-clear').disabled, true);
+});
+
+test('quick categories and shelf membership intersect search and survive a reading trip', async () => {
+  const books = [
+    book('history', '三国志', { category: '历史与地理' }),
+    book('novel', '三国演义'),
+    book('other', '西游记'),
+  ];
+  const run = harness(books, [books[1], books[2], book('private', '私人文章')]);
+  const controller = createCatalogController({ root: run.root, request: run.request });
+  await controller.load();
+  const buttons = run.elements.get('#catalog-quick-categories');
+  const panel = run.elements.get('#catalog-category-options');
+  const members = run.elements.get('#catalog-members');
+  const results = run.elements.get('#catalog-results');
+  const search = run.elements.get('#catalog-search');
+  const grid = run.elements.get('#catalog-books');
+  assert.equal(results.textContent, '3 本');
+  choice(buttons, '文学').click();
+  assert.equal(choice(panel, '文学').attributes['aria-pressed'], 'true');
+  search.value = '三国';
+  search.fire('input');
+  members.fire('click');
+  assert.equal(members.attributes['aria-pressed'], 'true');
+  assert.equal(results.textContent, '1 / 3 本');
+  assert.equal(grid.children[0].dataset.bookId, 'novel');
+  const saved = controller.snapshotState();
+  choice(panel, '历史与地理').click();
+  assert.equal(choice(buttons, '历史与地理').attributes['aria-pressed'], 'true');
+  assert.equal(results.textContent, '0 / 3 本');
+  descendants(grid, 'catalog-clear-inline')[0].click();
+  assert.equal(results.textContent, '3 本');
+  assert.equal(members.attributes['aria-pressed'], 'false');
+  await controller.restoreState(saved);
+  assert.equal(members.attributes['aria-pressed'], 'true');
+  assert.equal(grid.children[0].dataset.bookId, 'novel');
+  assert.equal(results.textContent, '1 / 3 本');
+  run.elements.get('#catalog-active-filters').children.find(button => button.dataset.filter === 'members').click();
+  assert.equal(members.attributes['aria-pressed'], 'false');
+  assert.equal(search.value, '三国');
+  assert.equal(choice(buttons, '文学').attributes['aria-pressed'], 'true');
+});
+
+test('search also matches the displayed English edition title without a duplicate alias', async () => {
+  const run = harness([
+    { ...book('cities', '双城记'), englishOriginal: { title: 'A Tale of Two Cities' } },
+    book('novel', '三国演义'),
+  ]);
+  const controller = createCatalogController({ root: run.root, request: run.request });
+  await controller.load();
+  const search = run.elements.get('#catalog-search');
+  search.value = 'two cities';
+  search.fire('input');
+  assert.deepEqual(run.elements.get('#catalog-books').children.map(row => row.dataset.bookId), ['cities']);
 });
 
 test('composition text is not searched until the input method finishes', async () => {
@@ -733,4 +788,26 @@ test('leaving an installed catalog during a download never opens the reader late
   finish({ book: { id: 'title' } });
   await opening;
   assert.deepEqual(opened, []);
+});
+
+test('members-only results update when a pending online download finishes', async () => {
+  const source = book('title', '标题');
+  const run = harness([source]);
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  const controller = createCatalogController({
+    root: run.root,
+    request: async url => url.endsWith('/add') ? pending : url === '/api/catalog'
+      ? { online: true, ...await run.request(url) } : run.request(url),
+  });
+  await controller.load();
+  const grid = run.elements.get('#catalog-books');
+  const results = run.elements.get('#catalog-results');
+  const adding = descendants(grid, 'catalog-cover-band-add')[0].click();
+  run.elements.get('#catalog-members').fire('click');
+  assert.equal(results.textContent, '0 / 1 本');
+  finish({ book: source });
+  await adding;
+  assert.equal(results.textContent, '1 本');
+  assert.equal(grid.children[0].dataset.member, 'true');
 });

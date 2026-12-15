@@ -260,6 +260,8 @@ async function checkServer(address) {
       assert.equal(manifest.short_name, '鱼悦读');
       assert.ok(manifest.icons.some(icon => icon.sizes === '512x512'), 'Missing large app icon.');
     }],
+    ['/assets/shelf-whale.png', async () => { await request('/assets/shelf-whale.png', 'image/png'); }],
+    ['/assets/cover-ink.png', async () => { await request('/assets/cover-ink.png', 'image/png'); }],
     ['/assets/icons/icon-192.png', async () => { await request('/assets/icons/icon-192.png', 'image/png'); }],
     ['/assets/icons/favicon-whale.png', async () => { await request('/assets/icons/favicon-whale.png', 'image/png'); }],
     ['/assets/icons/whale-mark.png', async () => { await request('/assets/icons/whale-mark.png', 'image/png'); }],

@@ -135,7 +135,7 @@ struct Index {
         const selector = new picker.DocumentViewPicker(context);
         const options = new picker.DocumentSelectOptions();
         options.maxSelectNumber = 1;
-        options.fileSuffixFilters = ['.epub', '.pdf', '.txt', '.md', '.markdown', '.docx'];
+        options.fileSuffixFilters = ['.epub', '.pdf', '.txt', '.md', '.markdown', '.docx', '.odt', '.html', '.htm', '.xhtml'];
         files = await selector.select(options);
       }
     } catch {

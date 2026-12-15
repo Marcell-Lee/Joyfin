@@ -63,7 +63,7 @@ test('bookshelf uses a full-height workspace with a quiet split toolbar', () => 
 test('mobile stacks the text capsule below the brand while keeping import and profile visible', () => {
   assert.match(
     shelfCss,
-    /@media \(max-width: 760px\)[\s\S]*?#shelf-tools\s*\{[^}]*grid-template-areas:\s*"brand actions"\s*"nav nav";[^}]*row-gap:\s*16px/s,
+    /@media \(max-width: 760px\)[\s\S]*?#shelf-tools\s*\{[^}]*grid-template-areas:\s*"brand actions"\s*"nav nav";[^}]*row-gap:\s*6px/s,
   );
   assert.match(shelfCss, /@media \(max-width: 760px\)[\s\S]*?\.product-nav\s*\{[^}]*grid-area:\s*nav;[^}]*width:\s*100%/s);
   assert.match(shelfCss, /@media \(max-width: 760px\)[\s\S]*?\.shelf-actions\s*\{[^}]*grid-area:\s*actions/s);

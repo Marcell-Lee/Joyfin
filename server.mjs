@@ -46,6 +46,10 @@ try {
 const catalogAssets = resolve(process.env.EASY2READ_CATALOG_ASSETS ||
   resolve(root, '.catalog-assets', catalogSnapshot?.commit || 'current'));
 const catalog = await loadCatalogService({ catalogFile, assetsRoot: catalogAssets });
+// A source checkout ships with an empty catalog. Use the same on-demand
+// bookstore as desktop installs, leaving explicit local catalogs offline.
+const onlineCatalog = desktopInstall || (!process.env.EASY2READ_CATALOG_DIR &&
+  !process.env.EASY2READ_CATALOG_ASSETS && !catalog.loadError && catalog.books.size === 0);
 let desktopBooks = new Map();
 let pendingDesktopCatalog;
 
@@ -236,10 +240,10 @@ const loopback = '127.0.0.1';
 const frontendFiles = new Map(await Promise.all(
   ['index.html', 'reader.js', 'reader.css', 'reader-preferences.css', 'reader-workspace.js', 'page-workspace.js', 'reader-search.js', 'reader-profile.js', 'public-account.js', 'guest-guide.js', 'guest-guide.css', 'guest-reading.js', 'guest-model.js', 'guest-model-settings.js', 'shelf-covers.js', 'shelf.js', 'shelf.css', 'shelf-palette.css', 'catalog.js', 'catalog.css', 'app-settings.css', 'build-refresh.js', 'json-view.js', 'page-text.js', 'footnotes.js',
     'manifest.webmanifest', 'assets/icons/apple-touch-icon.png', 'assets/icons/icon-192.png', 'assets/icons/icon-512.png', 'assets/icons/whale-mark.png', 'assets/icons/favicon-whale.png',
-    'assets/icons/whale-reader-outline.png', 'assets/icons/whale-reader-smile.png',
+    'assets/icons/whale-reader-outline.png', 'assets/icons/whale-reader-smile.png', 'assets/shelf-whale.png', 'assets/cover-ink.png',
     'personal-annotations.js', 'import-content.js', 'chat-history.js', 'chat-markdown.js', 'online-catalog.js',
     'vendor/markdown-it/markdown-it.js',
-    'document-formats.js', 'formats/epub.js', 'formats/mobi.js', 'formats/pdf.js', 'formats/docx.js',
+    'document-formats.js', 'formats/epub.js', 'formats/mobi.js', 'formats/pdf.js', 'formats/docx.js', 'formats/odt.js',
     'vendor/pdfjs/pdf.mjs', 'vendor/pdfjs/pdf.worker.mjs',
     'vendor/foliate/fixed-layout.js', 'vendor/foliate/pdf-scroller.js', 'vendor/foliate/mobi.js', 'vendor/foliate/paginator.js', 'vendor/foliate/view.js', 'vendor/foliate/overlayer.js', 'vendor/foliate/vendor/fflate.js',
     'ai-admin.html', 'ai-admin.js', 'ai-admin.css', 'feedback.html', 'feedback.js', 'feedback.css'].map(async name =>
@@ -423,12 +427,12 @@ const publicBook = book => book && {
 const desktopCatalogMember = db.prepare("SELECT 1 FROM app_meta WHERE key = 'desktop-catalog:' || ?");
 function bookSourceFor(id) {
   if (id === 'sample') return 'sample';
-  const fromCatalog = desktopInstall ? desktopCatalogMember.get(id) : catalog.get(id);
+  const fromCatalog = onlineCatalog ? desktopCatalogMember.get(id) : catalog.get(id);
   return fromCatalog ? 'catalog' : 'imported';
 }
 function publicShelfBook(book) {
   // Desktop shelf covers come from the local EPUB, including after a restart.
-  const catalogBook = desktopInstall ? null : catalog.get(book.id);
+  const catalogBook = onlineCatalog ? null : catalog.get(book.id);
   return {
     ...publicBook(book),
     bookSource: bookSourceFor(book.id),
@@ -935,7 +939,7 @@ function storeImportDraft(value) {
 async function analyzeImport(payload) {
   const input = importAnalysisInput(payload);
   const model = configuredModel();
-  if (!model) fail(409, '请先配置模型，再重试导入分析。');
+  if (!model) fail(409, '请先配置模型，再重试导入分析。', {code:'model_unconfigured'});
   const trace = traces.start({ bookId: payload.bookId ?? 'import', bookTitle: input.title || '待确认书籍', kind: 'background',
     target: { title: input.title, author: input.author }, summary: '导入背景与类型分析', model: model.name, secret: model.apiKey });
   try {
@@ -979,18 +983,21 @@ function importHeader(value) {
 
 function confirmedImport(headers, title, id) {
   const draftId = headers['x-import-draft'];
-  if (draftId === undefined) return null;
+  const manual = headers['x-import-mode'] === 'manual';
+  if (manual && draftId !== undefined) fail(400, '手动导入不能同时提交分析结果。');
+  if (!manual && draftId === undefined) return null;
+  const type = headers['x-book-type'];
+  const spoilerFree = headers['x-spoiler-free'];
+  if (!title || !importTypes.has(type) || !['true', 'false'].includes(spoilerFree)) {
+    fail(400, '请确认书名、内容类型和防剧透设置。');
+  }
+  if (manual) return { type, spoilerFree: spoilerFree === 'true' };
   const draft = isHash(draftId) && importDrafts.get(draftId);
   if (!draft || draft.expiry <= Date.now()) {
     if (draft) importDrafts.delete(draftId);
     fail(409, '导入确认已过期，请重新分析。');
   }
   if (draft.bookId && draft.bookId !== id) fail(409, '上传的文件与分析资料不一致，请重新分析。');
-  const type = headers['x-book-type'];
-  const spoilerFree = headers['x-spoiler-free'];
-  if (!title || !importTypes.has(type) || !['true', 'false'].includes(spoilerFree)) {
-    fail(400, '请确认书名、内容类型和防剧透设置。');
-  }
   return { draftId, draft, type, spoilerFree: spoilerFree === 'true' };
 }
 
@@ -1149,7 +1156,7 @@ async function importBook(req) {
   const id = createHash('sha256').update(bytes).digest('hex');
   return withShelfMutation(async () => {
     rejectStaleShelfWrite(id, requestSequence);
-    const reviewed = headers['x-import-draft'] !== undefined;
+    const reviewed = headers['x-import-draft'] !== undefined || headers['x-import-mode'] === 'manual';
     const pdfImport = document.format === 'pdf';
     const type = headers['x-book-type'];
     const spoilerFree = headers['x-spoiler-free'];
@@ -1175,10 +1182,10 @@ async function importBook(req) {
         document.formatVersion, document.mediaType, document.storageExt);
       if (changes && confirmed) {
         const { type, spoilerFree, draft } = confirmed;
-        const reason = type === draft.type ? draft.reason : '内容类型由导入时的人工确认确定。';
+        const reason = type === draft?.type ? draft.reason : '内容类型由导入时的人工确认确定。';
         putBookImportDetails.run(id, type, reason, Number(spoilerDefaultFor(type)));
         putBookSettings.run(id, 0, 0, Number(spoilerFree));
-        putBackground.run(draft.background, id, draft.trace.id);
+        if (draft) putBackground.run(draft.background, id, draft.trace.id);
         imported = true;
       } else if (changes && directMetadata) {
         const bookType = type ?? 'unknown';
@@ -1192,7 +1199,7 @@ async function importBook(req) {
       await rm(path, { force: true }).catch(() => {});
       throw error;
     }
-    if (confirmed) {
+    if (confirmed?.draft) {
       if (imported) confirmed.draft.trace.patch({ bookId: id, bookTitle: title });
       importDrafts.delete(confirmed.draftId);
     }
@@ -1209,7 +1216,7 @@ async function addCatalogBook(id) {
     return { ...result, created: false };
   }
   const task = (async () => {
-    const loaded = desktopInstall ? await readDesktopBook(id) : await catalog.readBook(id);
+    const loaded = onlineCatalog ? await readDesktopBook(id) : await catalog.readBook(id);
     if (!loaded) {
       const metadata = catalog.get(id);
       if (!metadata) fail(404, '书城目录中没有这本书。');
@@ -1245,7 +1252,7 @@ async function addCatalogBook(id) {
         );
         if (changes) {
           putBookSettings.run(id, 0, 0, 1);
-          if (desktopInstall) db.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('desktop-catalog:' || ?, '1')").run(id);
+          if (onlineCatalog) db.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('desktop-catalog:' || ?, '1')").run(id);
         }
         db.exec('COMMIT');
         const record = getBook.get(id);
@@ -3436,13 +3443,13 @@ export async function handleRequest(req, res, port = configuredPort) {
       return json(res, await analyzeImport(await readJson(req, 40_000)));
     }
     if (pathname === '/api/catalog' && method === 'GET') {
-      return json(res, desktopInstall ? await listDesktopCatalog() : catalog.list());
+      return json(res, onlineCatalog ? await listDesktopCatalog() : catalog.list());
     }
     const catalogRoute = /^\/api\/catalog\/([a-f0-9]{64})\/(cover|file|add)$/.exec(pathname);
     if (catalogRoute) {
       const [, catalogId, action] = catalogRoute;
       if (action === 'cover' && method === 'GET') {
-        if (desktopInstall) return await serveDesktopCover(catalogId, res);
+        if (onlineCatalog) return await serveDesktopCover(catalogId, res);
         const asset = await catalog.asset(catalogId, 'cover');
         if (!asset) fail(404, '封面不可用。');
         return await serve(res, asset.path, asset.mediaType);
@@ -3615,7 +3622,7 @@ export async function handleRequest(req, res, port = configuredPort) {
       if (action === 'supplements' && method === 'POST') return json(res, await supplements(book, await readJson(req)));
     }
     if (method === 'GET' && (pathname === '/' || pathname === '/admin/ai' || pathname === '/feedback' ||
-        /^\/(?:reader\.js|reader\.css|reader-preferences\.css|reader-workspace\.js|page-workspace\.js|reader-search\.js|reader-profile\.js|public-account\.js|online-catalog\.js|guest-guide\.(?:css|js)|guest-reading\.js|chat-history\.js|chat-markdown\.js|vendor\/markdown-it\/markdown-it\.js|guest-model(?:-settings)?\.js|shelf-covers\.js|shelf\.js|shelf\.css|shelf-palette\.css|catalog\.js|catalog\.css|app-settings\.css|feedback\.(?:css|js)|build-refresh\.js|json-view\.js|page-text\.js|footnotes\.js|personal-annotations\.js|import-content\.js|document-formats\.js|formats\/(?:epub|mobi|pdf|docx)\.js|manifest\.webmanifest|assets\/icons\/[\w-]+\.(?:png|svg)|ai-admin\.(?:css|js)|vendor\/foliate\/(?:vendor\/)?[\w-]+\.js)$/.test(pathname) ||
+        /^\/(?:reader\.js|reader\.css|reader-preferences\.css|reader-workspace\.js|page-workspace\.js|reader-search\.js|reader-profile\.js|public-account\.js|online-catalog\.js|guest-guide\.(?:css|js)|guest-reading\.js|chat-history\.js|chat-markdown\.js|vendor\/markdown-it\/markdown-it\.js|guest-model(?:-settings)?\.js|shelf-covers\.js|shelf\.js|shelf\.css|shelf-palette\.css|catalog\.js|catalog\.css|app-settings\.css|feedback\.(?:css|js)|build-refresh\.js|json-view\.js|page-text\.js|footnotes\.js|personal-annotations\.js|import-content\.js|document-formats\.js|formats\/(?:epub|mobi|pdf|docx|odt)\.js|assets\/(?:shelf-whale|cover-ink)\.png|manifest\.webmanifest|assets\/icons\/[\w-]+\.(?:png|svg)|ai-admin\.(?:css|js)|vendor\/foliate\/(?:vendor\/)?[\w-]+\.js)$/.test(pathname) ||
         /^\/vendor\/pdfjs\/(?:pdf(?:\.worker)?\.mjs|(?:cmaps|standard_fonts|wasm|iccs)\/[\w.-]+\.(?:bcmap|ttf|pfb|wasm|js|mjs|icc))$/.test(pathname))) {
       const name = pathname === '/' ? 'index.html' :
         pathname === '/admin/ai' ? 'ai-admin.html' :

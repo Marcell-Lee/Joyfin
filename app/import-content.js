@@ -195,7 +195,7 @@ function xml(text) {
 }
 
 const maxConvertedDocument = 8 * 1024 * 1024;
-export const additionalDocumentTypes = '.txt,.md,.markdown,.docx';
+export const additionalDocumentTypes = '.txt,.md,.markdown,.docx,.odt,.html,.htm,.xhtml';
 
 function textParagraphs(content) {
   return content.split(/\r\n|\n|\r/).map(line => line.trim()).filter(Boolean)
@@ -219,22 +219,44 @@ async function markdownDocument(source) {
   return md.render(source);
 }
 
+// Read only text from an inert template. Never append source nodes or copy URLs.
+function webDocument(source) {
+  const template = document.createElement('template');
+  template.innerHTML = source;
+  const doc = template.content;
+  for (const node of doc.querySelectorAll('script,style,noscript,svg,math,iframe,object,embed,form,nav,template,[hidden],[aria-hidden="true"]')) {
+    node.remove();
+  }
+  const article = doc.querySelector('main') || (doc.querySelectorAll('article').length === 1 && doc.querySelector('article'));
+  return {
+    title: boundedLabel(doc.querySelector('title')?.textContent),
+    author: boundedLabel(doc.querySelector('meta[name="author" i]')?.content),
+    text: sampleRoot(article || doc),
+  };
+}
+
 export async function convertDocumentForImport(file) {
-  const match = /\.(txt|md|markdown|docx)$/i.exec(file.name ?? '');
+  const match = /\.(txt|md|markdown|docx|odt|html|htm|xhtml)$/i.exec(file.name ?? '');
   if (!match) return null;
   const format = match[1].toLowerCase();
   const filenameTitle = boundedLabel(file.name.slice(0, -match[0].length));
   let content;
   let metadata;
   let markup;
-  if (format === 'docx') {
+  if (format === 'odt') {
+    const { readOdt } = await import('./formats/odt.js');
+    const parsed = await readOdt(file);
+    metadata = { title: boundedLabel(parsed.title) || filenameTitle || '未命名文档', author: boundedLabel(parsed.author) };
+    content = parsed.blocks.map(block => block.text).join('\n');
+    markup = parsed.blocks.map(({ tag, text }) => `<${tag}>${xml(text)}</${tag}>`).join('\n');
+  } else if (format === 'docx') {
     const { readDocx } = await import('./formats/docx.js');
     const parsed = await readDocx(file);
     metadata = { title: boundedLabel(parsed.title) || filenameTitle || '未命名文档', author: boundedLabel(parsed.author) };
     markup = parsed.markup;
     content = sampleText(markup);
   } else {
-    if (file.size > maxConvertedDocument) throw new Error('TXT 和 Markdown 文档请控制在 8 MiB 以内。');
+    if (file.size > maxConvertedDocument) throw new Error('文本、网页和 Markdown 文档请控制在 8 MiB 以内。');
     try { content = decodeDocument(new Uint8Array(await file.arrayBuffer())).trim(); }
     catch { throw new Error('无法读取文档文字，请将文件保存为 UTF-8 后重试。'); }
     if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/u.test(content)) {
@@ -242,8 +264,17 @@ export async function convertDocumentForImport(file) {
     }
     metadata = { title: filenameTitle || '未命名文档', author: '' };
     content = content.replace(/[\uFFFE\uFFFF]/gu, '').trim();
-    markup = format === 'txt' ? textParagraphs(content) : await markdownDocument(content);
-    if (format !== 'txt') content = sampleText(markup);
+    if (format === 'md' || format === 'markdown') {
+      markup = await markdownDocument(content);
+      content = sampleText(markup);
+    } else {
+      if (format !== 'txt') {
+        const page = webDocument(content);
+        metadata = { title: page.title || metadata.title, author: page.author };
+        content = page.text;
+      }
+      markup = textParagraphs(content);
+    }
   }
   if (!content || !markup.trim()) throw new Error('这个文档里没有可阅读的文字。');
   if (encoder.encode(markup).byteLength > maxConvertedDocument) {

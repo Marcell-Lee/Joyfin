@@ -19,7 +19,35 @@ async function wordFixture() {
   return Buffer.from(await packStoredEntries(Object.entries(entries), 'application/zip').arrayBuffer());
 }
 
+async function odtFixture(title) {
+  const entries = [
+    ['mimetype', 'application/vnd.oasis.opendocument.text'],
+    ['content.xml', `<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+      xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">
+      <office:body><office:text>
+        <text:h text:outline-level="2">章节与小节</text:h>
+        <office:annotation><text:p>这条批注不导入</text:p></office:annotation>
+        <text:p>测试<text:span>正文</text:span>与&lt;script&gt;转义。</text:p>
+      </office:text></office:body>
+    </office:document-content>`],
+    ['meta.xml', `<meta xmlns:dc="http://purl.org/dc/elements/1.1/">
+      <dc:title>${title}</dc:title><dc:creator>测试作者</dc:creator></meta>`],
+  ];
+  return Buffer.from(await packStoredEntries(entries, 'application/zip').arrayBuffer());
+}
+
 const files = [
+  {
+    ext: 'odt', mimeType: 'application/vnd.oasis.opendocument.text',
+    selector: 'p', expected: '测试正文与<script>转义。', data: odtFixture,
+  },
+  {
+    ext: 'html', mimeType: 'text/html', selector: 'p', expected: '阅读网页与<标签>。',
+    data: title => Buffer.from(`<!DOCTYPE html><title>${title}</title><meta name="author" content="测试作者">
+      <body><nav>站内导航</nav><main><p onclick="throw 1">阅读<b>网页</b>与&lt;标签&gt;。</p>
+      <img src="https://example.invalid/picture"><script>throw 1</script>
+      <iframe src="https://example.invalid/iframe"></iframe><p hidden>不可见的段落</p></main></body>`),
+  },
   {
     ext: 'txt', mimeType: 'text/plain', selector: 'p', expected: '第一段纯文本。',
     data: () => Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('第一段纯文本。\r\n\r\n第二段。', 'utf16le')]),
@@ -51,8 +79,11 @@ for (const { ext, mimeType, selector, expected, data } of files) {
     });
     page.on('pageerror', err => errors.push(err.message));
     await page.goto('/');
-    await page.locator('#file').setInputFiles({ name: `${title}.${ext}`, mimeType, buffer: await data() });
+    const hasMetadata = ext === 'odt' || ext === 'html';
+    const filename = hasMetadata ? '测试文档' : title;
+    await page.locator('#file').setInputFiles({ name: `${filename}.${ext}`, mimeType, buffer: await data(title) });
     await expect(page.locator('#import-title')).toHaveValue(title);
+    if (hasMetadata) await expect(page.locator('#import-author')).toHaveValue('测试作者');
     await page.locator('#confirm-import').click();
     const view = page.locator('foliate-view');
     const hasContent = () => view.evaluate((element, { selector, expected }) =>
@@ -62,9 +93,10 @@ for (const { ext, mimeType, selector, expected, data } of files) {
     await expect.poll(hasContent).toBe(true);
     await page.reload();
     await expect.poll(hasContent).toBe(true);
-    if (ext === 'md') {
+    if (ext === 'md' || hasMetadata) {
       await expect.poll(() => view.evaluate(element => element.renderer.getContents().filter(({doc}) =>
-        doc.querySelector('img, script')).length)).toBe(0);
+        doc.querySelector('img, script, iframe, [onclick]') ||
+        /这条批注不导入|不可见的段落|站内导航/.test(doc.body.textContent)).length)).toBe(0);
     }
     expect(external).toEqual([]);
     expect(errors).toEqual([]);

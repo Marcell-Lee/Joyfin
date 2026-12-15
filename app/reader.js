@@ -4,6 +4,8 @@ import {
   createShelfBookRemovalDialog,
   initShelfImportMenu,
   renderShelfBooks,
+  shelfSelection,
+  updateShelfLead,
 } from './shelf.js';
 import { createShelfCovers } from './shelf-covers.js';
 import { createCatalogController } from './catalog.js';
@@ -1447,7 +1449,7 @@ function syncPreviewControls(session = active) {
   add.title = session?.addingToShelf ? '正在加入书架' : '加入书架';
   $('fish-open').disabled = preview && Boolean(publicAccount);
   $('fish-input').readOnly = preview;
-  $('fish-input').placeholder = preview ? '加入书架后可继续提问' : '';
+  $('fish-input').placeholder = preview ? '加入书架后可继续提问' : '问问大鱼…';
   updateFishComposer();
   notesTab.disabled = preview;
   if (preview) syncReaderBookmark(session);
@@ -1838,7 +1840,7 @@ function renderImport(session) {
   if (!isReviewingImport(session)) return;
   $('import-review-status').textContent = session.status;
   $('import-review-form').hidden = !session.draft || Boolean(session.existing);
-  $('import-background').hidden = Boolean(guestReading || session.directImport);
+  $('import-background').hidden = Boolean(guestReading || session.directImport || !session.draft?.background);
   for (const id of ['import-title', 'import-author', 'import-type', 'import-spoiler', 'confirm-import']) {
     $(id).disabled = session.busy || !session.draft;
   }
@@ -1879,7 +1881,27 @@ function showImportDraft(session, draft, values) {
   $('import-metadata-text').textContent = excerpts.join('\n');
   $('import-reason').textContent =
     `建议：${importTypes[draft.type] || importTypes.unknown}，${draft.spoilerFree ? '开启' : '关闭'}防剧透。${draft.reason || ''}`;
-  $('import-background-text').textContent = draft.background || '';
+  $('import-background-text').textContent = draft.background ?? '';
+}
+
+function recoverImportAnalysis(session, error, values) {
+  session.retryAnalysis = true;
+  session.status = bookSettingsError(error);
+  if (error.payload?.code !== 'model_unconfigured' && error.status !== 502) return;
+  const { title, author } = session.source;
+  const manual = values ?? {
+    title: title || session.file.name.replace(/\.(epub|mobi|azw3?)$/i, '').slice(0, 180),
+    author: author || '', type: 'unknown', spoilerFree: true,
+  };
+  showImportDraft(session, { ...manual, manual: true }, values);
+  if (!values) {
+    $('import-title-source').textContent = title ? '来自文件信息。' : '请核对标题。';
+    $('import-author-source').textContent = author ? '来自文件信息。' : '作者可留空。';
+  }
+  $('import-reason').textContent = '';
+  session.status = error.status === 409
+    ? '尚未配置模型。确认后即可阅读，稍后可在书籍设置中生成背景。'
+    : '暂时无法生成背景。可以先确认信息并阅读，也可以重新分析。';
 }
 
 async function requestImportAnalysis(session, values) {
@@ -1899,6 +1921,7 @@ async function openImportedRecord(session, record) {
   if (!isReviewingImport(session)) return;
   importSession = undefined;
   importReview.close();
+  if (me.open) me.close();
   if (session.fromArticle) $('article-import-form').reset();
   const token = opening;
   await shelfCovers.capture(session.book, record.id);
@@ -1930,8 +1953,7 @@ async function analyzeImport(session) {
     session.status = '请确认书籍信息和防剧透设置。';
   } catch (error) {
     if (!isReviewingImport(session)) return;
-    session.retryAnalysis = true;
-    session.status = bookSettingsError(error);
+    recoverImportAnalysis(session, error, values);
   } finally {
     session.busy = false;
     renderImport(session);
@@ -2007,7 +2029,7 @@ async function confirmImport() {
   const savedDraft = session.draft;
   let analyzing = false;
   try {
-    if (!guestReading && !session.directImport && (session.retryAnalysis || values.title !== savedDraft.title || values.author !== savedDraft.author)) {
+    if (!guestReading && !session.directImport && !savedDraft.manual && (session.retryAnalysis || values.title !== savedDraft.title || values.author !== savedDraft.author)) {
       analyzing = true;
       session.status = '正在根据确认的信息更新背景…';
       renderImport(session);
@@ -2028,6 +2050,7 @@ async function confirmImport() {
       method: 'POST', body: session.file,
       headers: { 'Content-Type': session.source.mediaType,
         ...(session.draft.draftId && { 'X-Import-Draft': session.draft.draftId }),
+        ...(session.draft.manual && { 'X-Import-Mode': 'manual' }),
         'X-Book-Title': encodeURIComponent(values.title),
         'X-Book-Author': encodeURIComponent(values.author),
         'X-Book-Type': values.type,
@@ -2041,7 +2064,8 @@ async function confirmImport() {
     else await openImportedRecord(session, record);
   } catch (error) {
     if (!isReviewingImport(session)) return;
-    session.retryAnalysis = !guestReading && !session.directImport && (analyzing || error.status === 409);
+    if (analyzing) return recoverImportAnalysis(session, error, values);
+    session.retryAnalysis = !guestReading && !session.directImport && (session.draft.manual || error.status === 409);
     session.status = guestReading ? (error.message || '无法保存到当前浏览器，请重试。') : bookSettingsError(error);
   } finally {
     session.busy = false;
@@ -2239,7 +2263,7 @@ function fishTextBubble(text, fromUser, references = [], destination = $('fish-m
     const sent = document.createElement('div');
     sent.className = 'fish-sent-references';
     sent.setAttribute('aria-label', '已发送的引用');
-    sent.append(...references.map(fishReferenceText));
+    sent.append(...references.map(reference => fishReferenceText(reference)));
     bubble.append(sent);
   }
   bubble.append(content);
@@ -2267,14 +2291,16 @@ function fishMessageChanged(follow) {
   else if (!follow) $('fish-new-messages').hidden = false;
 }
 
-function fishReferenceText(reference) {
+function fishReferenceText(reference, draft = false) {
   const card = document.createElement('div');
   const author = document.createElement('span');
   author.className = 'fish-reference-label';
-  author.textContent = reference.role === 'source' ? '原文' : reference.role === 'user' ? '你' : '大鱼';
-  const excerpt = document.createElement('span');
+  const withInsight = draft && reference.role === 'assistant' && reference.quote;
+  author.textContent = withInsight ? '原文与解读' : reference.role === 'source' ? '原文' : reference.role === 'user' ? '你' : '大鱼';
+  const excerpt = document.createElement('div');
   excerpt.className = 'fish-reference-text';
-  excerpt.textContent = reference.text;
+  if (reference.role === 'assistant' && !withInsight) setFishMarkdown(excerpt, reference.text);
+  else excerpt.textContent = withInsight ? reference.quote : reference.text;
   card.append(author, excerpt);
   return card;
 }
@@ -2284,7 +2310,7 @@ function renderFishReferences(session) {
   const list = $('fish-references');
   list.replaceChildren();
   for (const reference of session?.analysisExcluded ? [] : session?.fishReferences ?? []) {
-    const card = fishReferenceText(reference);
+    const card = fishReferenceText(reference, true);
     card.className = 'fish-reference';
     card.dataset.referenceId = reference.id;
     card.onclick = event => {
@@ -2295,7 +2321,7 @@ function renderFishReferences(session) {
     remove.type = 'button';
     remove.className = 'fish-reference-remove';
     remove.textContent = '×';
-    remove.setAttribute('aria-label', '移除引用 ' + reference.text.slice(0, 30));
+    remove.setAttribute('aria-label', '移除引用 ' + (reference.quote || reference.text).slice(0, 30));
     remove.onclick = event => {
       event.stopPropagation();
       const next = card.nextElementSibling ?? card.previousElementSibling;
@@ -2333,6 +2359,33 @@ function addFishReference(session, reference) {
   references.push(reference);
   renderFishReferences(session);
   list.scrollTop = list.scrollHeight;
+}
+
+function followUpNote() {
+  const session = active;
+  const item = openNoteItem;
+  if (!session || !item || session.catalogPreview || session.analysisExcluded || $('note-followup').hidden) return;
+  // A dashed underline may mark just one phrase. Only expand to a complete
+  // sentence when its range and text agree, never to a surrounding paragraph.
+  const sentence = item.sentenceCfi && item.sourceSentence && item.sourceSentence.length <= 1200 &&
+    candidateRange(session, item)?.toString().trim() === item.sourceSentence;
+  const cfi = sentence ? item.sentenceCfi : supplementCfi(item);
+  const quote = sentence ? item.sourceSentence : item.primary?.[0]?.quote || item.quote;
+  const text = [item.text, ...(item.explanations?.slice(1).map(entry => entry.text) ?? [])].join('\n\n');
+  const existing = session.fishReferences?.find(reference =>
+    reference.role === 'assistant' && reference.cfi === cfi && reference.text === text);
+  closeNote();
+  const wasClosed = openFishChat(session);
+  addFishReference(session, existing ?? { id: randomAnnotationId(), role: 'assistant', text, quote, cfi });
+  $('fish-input').focus({ preventScroll: true });
+  // A stacked composer reduces the visible book area. Keep the selected text in view.
+  if (wasClosed) {
+    void session.view.goTo(cfi).then(() => {
+      if (session === active) highlightPersonalAnnotation(session, { rangeCfi: cfi });
+    }).catch(() => {
+      if (session === active) $('fish-reference-status').textContent = '原文位置暂不可用。';
+    });
+  }
 }
 
 function quoteSelection(event) {
@@ -3191,8 +3244,7 @@ function lift(item, range, paragraphNotes = active?.paragraphNotes.get(item.para
   const first = columnRects.reduce((first, rect) => rect.top < first.top ? rect : first, last);
   const top = first.top - boundary.top;
   const bottom = Math.max(...columnRects.map(rect => rect.bottom), last.bottom) - boundary.top;
-  const opposite = spread && top < 100 && boundary.height - bottom < 100 &&
-    spreadNote(visible, boundary, gap, rects, click);
+  const opposite = spread && spreadNote(visible, boundary, gap, rects, click);
   const width = opposite ? opposite.width : Math.min(390, columnRight - columnLeft - inset * 2);
   const left = opposite ? opposite.left : Math.max(inset, columnLeft - boundary.left + inset,
     Math.min(last.left - boundary.left, columnRight - boundary.left - width - inset));
@@ -3202,6 +3254,9 @@ function lift(item, range, paragraphNotes = active?.paragraphNotes.get(item.para
   const bookFootnote = supplementCfi(item).startsWith('footnote:');
   note.dataset.reply = annotation ? 'personal' : 'ai';
   $('note-title').textContent = annotation ? '个人批注' : bookFootnote ? '书内注释' : copy.title;
+  $('note-followup').hidden = Boolean(annotation || bookFootnote || item.placeholder || item.pending ||
+    active.catalogPreview || active.analysisExcluded || !supplementCfi(item) ||
+    !(item.primary?.[0]?.quote || item.quote));
   $('note-votes').setAttribute('aria-label', '评价' + copy.title);
   const edit = $('edit-reply');
   edit.hidden = !annotation;
@@ -3688,8 +3743,8 @@ function applyStyles(view) {
     body > :is(h1, h2):first-child { margin-block: 1.6em 1.25em; break-after: avoid; }
     a { color: ${scheme === 'night' ? '#a9d6bd' : token('--green')}; }
     ::highlight(evidence) { background: #f0dfa0; color: #302c23; }
-    ::highlight(reading-note) { color: #292820; }
-    ${scheme === 'night' ? '::highlight(personal-focus) { background: #ecd499; color: #292820; }' : ''}
+    ::highlight(reading-note) { color: #1c362e; background-color: #d6eadf !important; }
+    ${scheme === 'night' ? '::highlight(personal-focus) { background-color: #ecd499 !important; color: #292820; }' : ''}
   `);
 }
 
@@ -3858,6 +3913,7 @@ function relocate(session, detail, generate = true, delay = 180) {
   else if (!session.catalogPreview && (!guestReading || session.id === 'sample')) setPageLoading(session, true, version);
   const fraction = Math.min(1, Math.max(0, detail.fraction || 0));
   $('progress').textContent = Math.round(fraction * 100) + '%';
+  $('reading-meter').value = fraction;
   $('chapter').textContent = detail.tocItem?.label || '';
   void saveLocation(session);
   const pdfText = session.book?.isPDF && currentDoc?.querySelector('[data-pdf-text]');
@@ -4926,12 +4982,33 @@ function restorePageScroll(top) {
   });
 }
 
+let shelfFilter = 'all';
+function filterShelf(view) {
+  shelfFilter = view;
+  renderShelf();
+}
+
 function renderShelf() {
   if ($('shelf').hidden) return;
   const actionFocusBookId = shelfBookActions?.focusedBookId();
+  const search = $('library-search');
+  const { visible, featured } = shelfSelection(shelfBooks, shelfFilter, search.value);
+  const openShelfBook = book => void openBook(book, undefined, { source: 'shelf' });
+  updateShelfLead(featured, openShelfBook);
+  $('shelf-count').textContent = visible.length === shelfBooks.length
+    ? shelfBooks.length + ' 本' : visible.length + ' / ' + shelfBooks.length + ' 本';
+  for (const button of $('shelf-views').querySelectorAll('[data-view]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.view === shelfFilter));
+  }
   $('books').className = 'books';
-  $('books').replaceChildren(...renderShelfBooks(shelfBooks, {
-    openBook: book => void openBook(book, undefined, { source: 'shelf' }),
+  $('books').replaceChildren(...renderShelfBooks(visible, {
+    openBook: openShelfBook,
+    emptyMessage: shelfBooks.length ? '没有符合条件的书。' : '',
+    onClearFilters: () => {
+      search.value = '';
+      filterShelf('all');
+      search.focus({ preventScroll: true });
+    },
     openBookSettings,
     bookActions: shelfBookActions,
     openImport: () => $('file').click(),
@@ -4943,7 +5020,7 @@ function renderShelf() {
     guestGuide.shelf(guestBook);
   }
   if (!publicConfig || guestReading) {
-    shelfCovers.mount(shelfBooks.filter(book => !book.catalogCover && (!publicConfig || book.guestImportedBook)),
+    shelfCovers.mount(visible.filter(book => !book.catalogCover && (!publicConfig || book.guestImportedBook)),
       $('books'), () => !$('shelf').hidden);
   }
   if (actionFocusBookId) {
@@ -5175,6 +5252,7 @@ async function openBook(record, parsed, {
     $('progress').textContent = '0%';
     $('pdf-text-status').hidden = true;
     $('pdf-configure-analysis').hidden = true;
+    $('reading-meter').value = 0;
     setStatus('正在打开…');
     const view = document.createElement('foliate-view');
     view.tabIndex = 0;
@@ -5908,7 +5986,7 @@ me.addEventListener('close', () => {
   if (me.open) return;
   guestModelSettings?.close?.();
   leaveModelSettingsPage();
-  setPageNavigation(catalogPage.hidden ? 'shelf' : 'catalog');
+  if (readerPage.hidden) setPageNavigation(catalogPage.hidden ? 'shelf' : 'catalog');
 });
 for (const button of meNavigation) {
   button.onclick = () => showMeView(button.dataset.meView);
@@ -6414,7 +6492,7 @@ $('fish-chat-menu').onclick = () => openFishDisplayMenu($('fish-chat-menu'));
 for (const item of $('fish-display-menu').querySelectorAll('[data-fish-display]')) {
   item.onclick = () => setFishDisplayMode(item.dataset.fishDisplay);
 }
-$('fish-chat-collapse').onclick = () => {
+$('fish-close').onclick = $('fish-chat-collapse').onclick = () => {
   closeFishDisplayMenu();
   localStorage.setItem('fish-chat-open', 'false');
   closeFishChat();
@@ -6445,6 +6523,7 @@ $('fish-input').onkeydown = event => {
   }
 };
 $('close-note').onclick = () => closeNote(true);
+$('note-followup').onclick = followUpNote;
 $('note-references').addEventListener('toggle', placeNote);
 $('retry-note-feedback').onclick = () => { if (noteFeedback) void loadNoteFeedback(noteFeedback); };
 $('note-up').onclick = () => {
@@ -6595,5 +6674,11 @@ function restoreRouteFromLocation() {
   });
 }
 window.addEventListener('popstate', restoreRouteFromLocation);
+$('library-theme').onclick = () => setAppearanceMode(appearanceMode === 'night' ? 'day' : 'night');
+$('lead-discover').onclick = () => $('nav-catalog').click();
+$('library-search').oninput = () => renderShelf();
+for (const button of $('shelf-views').querySelectorAll('[data-view]')) {
+  button.onclick = () => filterShelf(button.dataset.view);
+}
 $('shelf-retry').onclick = () => void showShelf();
 void startReader();

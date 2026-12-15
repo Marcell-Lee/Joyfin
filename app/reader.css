@@ -69,6 +69,7 @@ body:has(#reader:not([hidden])) {
   position: absolute; z-index: 5; inset: 0 var(--reader-edge) auto;
   height: var(--reader-top); display: grid; align-items: center;
   grid-template-columns: auto minmax(0, 1fr) auto; column-gap: clamp(6px, 2vw, 16px);
+  border-bottom: 1px solid color-mix(in srgb, var(--muted) 15%, transparent);
 }
 .reader-tool-group { display: flex; align-items: center; }
 .reader-tool-group button {
@@ -137,12 +138,17 @@ body[data-app-scheme="dark"] #me-avatar .whale-mark {
 .book-header { display: grid; justify-items: stretch; min-width: 0; text-align: center; color: var(--muted); }
 .book-header span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #book-title {
-  color: color-mix(in srgb, var(--muted) 74%, transparent);
+  color: var(--muted);
+  font-family: var(--book);
   font-size: 11px;
   font-weight: 450;
   letter-spacing: .01em;
 }
 #chapter { display: none; }
+@media (min-width: 851px) {
+  #book-title { font-size: 14px; font-weight: 600; letter-spacing: .05em; }
+  .reader-tool-group { gap: 3px; }
+}
 .reader-tools, .page-turn { opacity: 0; pointer-events: none; transition: opacity 180ms ease; }
 .reader[data-tools="visible"] .reader-tools, .reader-tools:has(:focus-visible),
 .reader[data-tools="visible"] .page-turn, .page-turn:focus-visible {
@@ -256,6 +262,13 @@ body[data-app-scheme="dark"] #me-avatar .whale-mark {
 .reader-footer:has(#return-from-evidence:not([hidden])) #pdf-configure-analysis,
 .reader-footer:has(#return-from-search:not([hidden])) #pdf-configure-analysis { display: none; }
 #pdf-text-status { grid-area: 1 / 3; justify-self: end; font-size: 12px; text-align: end; }
+#reading-meter {
+  position: absolute; bottom: 0; inset-inline: 0; width: 100%; height: 2px;
+  appearance: none; border: none; background: var(--line); color: var(--green);
+}
+#reading-meter::-webkit-progress-bar { background: var(--line); }
+#reading-meter::-webkit-progress-value { background: var(--green); }
+#reading-meter::-moz-progress-bar { background: var(--green); }
 #return-from-evidence {
   pointer-events: auto; grid-row: 1; max-width: calc(100% - 44px); padding-inline: 6px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--green);
@@ -289,8 +302,8 @@ body[data-app-scheme="dark"] #me-avatar .whale-mark {
   transition: transform 250ms var(--lift-ease), opacity 180ms ease;
 }
 .note[data-reply] {
-  --reply-paper: #faf7f1;
-  --reply-edge: #d8cec1;
+  --reply-paper: var(--appearance-reply, #fffefb);
+  --reply-edge: color-mix(in srgb, var(--green) 20%, var(--reply-paper));
   background: var(--reply-paper);
   border-color: var(--reply-edge);
   border-radius: 15px;
@@ -299,7 +312,7 @@ body[data-app-scheme="dark"] #me-avatar .whale-mark {
   --reply-paper: #eef4fa;
   --reply-edge: #bacddd;
 }
-.note[data-reply]:is([data-side="below"], [data-side="above"])::before {
+.note[data-reply]:where([data-side="below"], [data-side="above"])::before {
   content: ""; position: absolute; left: var(--reply-anchor);
   width: 10px; height: 10px;
   background: var(--reply-paper); border: solid var(--reply-edge);
@@ -323,9 +336,16 @@ body[data-app-scheme="dark"] #me-avatar .whale-mark {
 .stage[data-lift="open"] .note { opacity: 1; transform: translateY(0); pointer-events: auto; transition-delay: 90ms; }
 .note:focus { outline: none; }
 .note-body:focus { outline: none; }
-.note-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 15px 3px 18px; }
-#note-title { color: var(--muted); font-size: 12px; font-weight: 550; letter-spacing: .06em; }
-.note-body { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 2px 18px 15px; }
+.note-head { flex: none; display: flex; align-items: center; gap: 8px; padding: 10px 14px 6px 18px; }
+#note-title { margin-inline-end: auto; color: var(--green); font: 700 16px/1.4 var(--book); letter-spacing: .06em; }
+#note-followup {
+  display: inline-flex; align-items: center; gap: 5px; padding: 5px 12px;
+  min-height: 36px; border-radius: 18px; white-space: nowrap; color: var(--green);
+  font-size: 14px; font-weight: 550; background: color-mix(in srgb, currentColor 8%, transparent);
+}
+#note-followup .whale-mark { width: 21px; height: 21px; }
+#note-followup:hover { background: color-mix(in srgb, currentColor 15%, transparent); }
+.note-body { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px 18px 13px; }
 .explanation { margin: 0; font-size: 16px; line-height: 1.8; overflow-wrap: anywhere; }
 .note[aria-busy="true"] .explanation { color: var(--muted); }
 .note[aria-busy="true"] .explanation::after {
@@ -544,11 +564,11 @@ body[data-app-scheme="dark"] #me-avatar .whale-mark {
   --fish-line: color-mix(in srgb, var(--fish-ink) 18%, var(--fish-surface));
   --fish-control-edge: color-mix(in srgb, var(--fish-ink) 43%, var(--fish-surface));
   --fish-quiet-hover: color-mix(in srgb, var(--fish-ink) 8%, var(--fish-surface));
-  --fish-link: #365d69;
-  --fish-focus: #497684;
+  --fish-link: #22675c;
+  --fish-focus: #26645d;
   --fish-error: #884536;
-  --fish-send: #3f6971;
-  --fish-send-hover: #315961;
+  --fish-send: #22675c;
+  --fish-send-hover: #195449;
   --fish-reference: color-mix(in srgb, var(--fish-ink) 6%, var(--fish-surface));
   --fish-sent-reference: color-mix(in srgb, var(--fish-ink) 6%, var(--fish-question));
   color-scheme: light;
@@ -571,10 +591,16 @@ body[data-app-scheme="dark"] #me-avatar .whale-mark {
   min-height: 58px; flex: none; display: flex; align-items: center; justify-content: space-between;
   gap: 12px; padding: 0 18px; border-bottom: 1px solid var(--fish-line);
 }
-.fish-chat-head > .fish-avatar { flex: none; width: 30px; height: 30px; }
+.fish-chat-head > .fish-avatar { flex: none; width: 30px; height: 30px; margin-inline-end: auto; color: var(--fish-link); }
 .fish-chat-head button { flex: none; cursor: pointer; min-height: 36px; padding: 0 8px; color: var(--fish-muted); font-size: 14px; }
 .fish-chat-head button:hover { background: var(--fish-quiet-hover); }
 #fish-chat-menu svg { display: block; width: 18px; height: 18px; fill: currentColor; }
+#fish-close svg { display: block; width: 19px; height: 19px; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+#fish-chat:not([data-about-chat]) #fish-messages:empty::before {
+  content: "点正文虚线看会意，也可以选中一句话引用到这里。";
+  display: block; padding: 12px 4px; max-width: 21em; margin-inline: auto;
+  color: var(--fish-muted); font: 15px/1.85 var(--book); text-align: center;
+}
 .fish-display-menu {
   --menu-paper: var(--appearance-paper, var(--paper));
   --menu-ink: var(--appearance-ink, var(--ink));
@@ -652,8 +678,9 @@ button.fish-quote {
   display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
   width: 100%; margin-top: 7px; padding: 0 0 0 9px;
   border: 0; border-left: 2px solid var(--fish-control-edge); border-radius: 0;
-  text-align: start; color: var(--fish-muted); font-size: 14px; line-height: 1.5; overflow-wrap: anywhere;
+  text-align: start; color: var(--fish-link); font-family: var(--book); font-size: 14px; line-height: 1.65; overflow-wrap: anywhere;
 }
+button.fish-quote:first-child { margin-block: 2px 7px; }
 button.fish-quote:hover { color: var(--fish-link); background: var(--fish-quiet-hover); }
 .fish-bubble p { margin: 0; font-size: 16px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
 .fish-chat-text {
@@ -675,7 +702,7 @@ button.fish-quote:hover { color: var(--fish-link); background: var(--fish-quiet-
 }
 .fish-markdown h1 { font-size: 1.25em; }
 .fish-markdown h2 { font-size: 1.125em; }
-.fish-markdown strong { font-weight: 700; }
+.fish-markdown strong { font-weight: 700; color: var(--fish-link); }
 .fish-markdown :is(ul, ol) { margin: 0; padding-inline-start: 1.4em; }
 .fish-markdown li + li { margin-block-start: .2em; }
 .fish-markdown blockquote {
@@ -783,16 +810,17 @@ button.fish-quote:hover { color: var(--fish-link); background: var(--fish-quiet-
   min-width: 0; border-radius: 7px; padding: 5px 9px;
   color: var(--fish-ink); background: var(--fish-reference); font-size: 12px; line-height: 1.4;
 }
-.fish-reference { position: relative; padding-right: 34px; }
+.fish-reference { position: relative; padding-right: 34px; border-inline-start: 2px solid var(--fish-link); }
 .fish-reference-label { font-weight: 600; }
 .fish-reference-text {
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
   overflow: hidden; overflow-wrap: anywhere;
 }
+.fish-reference .fish-reference-text { font: 14px/1.5 var(--book); }
 .fish-reference-remove {
   position: absolute; top: 0; right: 0; width: 30px; height: 30px; padding: 0;
   color: var(--fish-muted); font-size: 18px; line-height: 1;
-  opacity: 0; pointer-events: none;
+  opacity: .85;
 }
 .fish-reference-remove:focus-visible,
 .fish-reference.fish-reference-active .fish-reference-remove { opacity: 1; pointer-events: auto; }
@@ -891,13 +919,13 @@ button.fish-quote:hover { color: var(--fish-link); background: var(--fish-quiet-
 .book-window { background: var(--paper); }
 .reader-workspace .reader-tools { opacity: 1; pointer-events: auto; }
 .reader-workspace #fish-chat {
-  border-radius: 20px;
+  border-radius: 12px;
   box-shadow: 0 6px 20px var(--workspace-shadow), inset 0 0 0 1px
     color-mix(in srgb, var(--fish-link) 38%, var(--fish-surface));
 }
 .reader-workspace .fish-chat-head {
-  gap: 4px;
-  background: color-mix(in srgb, var(--fish-link) 10%, transparent);
+  gap: 4px; padding-inline: 18px 10px;
+  background: color-mix(in srgb, var(--fish-link) 6%, transparent);
 }
 .reader-workspace [data-window-move] {
   padding-block: 8px;

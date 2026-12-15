@@ -28,30 +28,105 @@ body:has(#catalog:not([hidden])) {
   z-index: 12;
   top: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) minmax(220px, 32%) auto;
+  grid-template-areas:
+    "heading search filter"
+    "quick quick members";
+  align-items: center;
+  gap: 16px 12px;
   margin: 0 0 var(--ui-section-gap);
   padding: 0;
+  background: var(--app-canvas);
+  border-bottom: 1px solid var(--app-line);
+}
+
+.catalog-tools .shelf-heading-row {
+  grid-area: heading;
+  justify-content: flex-start;
+  gap: 12px;
+  margin: 0;
+  align-items: baseline;
+}
+
+#catalog-results {
+  color: var(--app-muted);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+#catalog-quick-categories {
+  grid-area: quick;
+  position: relative;
+  display: flex;
+  gap: clamp(16px, 2.3vw, 32px);
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--app-line) transparent;
+}
+
+#catalog-quick-categories button,
+#catalog-members {
+  min-height: 42px;
+  padding: 0;
+  color: var(--app-muted);
   background: transparent;
+  border-radius: 0;
+  font-size: 14px;
+  white-space: nowrap;
+  border-bottom: 2px solid transparent;
+}
+
+#catalog-quick-categories button:focus-visible {
+  outline-offset: -2px;
+}
+
+#catalog-quick-categories button:is(:hover, [aria-pressed="true"]),
+#catalog-members:is(:hover, [aria-pressed="true"]) {
+  color: var(--app-accent);
+}
+
+#catalog-quick-categories button[aria-pressed="true"],
+#catalog-members[aria-pressed="true"] {
+  border-bottom-color: var(--app-accent);
+  font-weight: 650;
+}
+
+#catalog-members {
+  grid-area: members;
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#catalog-members[aria-pressed="true"]::before {
+  content: "";
+  width: 11px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 0 0 2px 2px;
+  transform: translateY(-2px) rotate(-45deg);
+}
+
+#catalog-members[aria-pressed="true"] svg {
+  display: none;
 }
 
 .catalog-search {
-  min-height: 50px;
+  grid-area: search;
+  min-height: 44px;
   display: flex;
   align-items: center;
   gap: 11px;
   min-width: 0;
   padding: 9px 17px;
   color: var(--app-muted);
-  background: color-mix(in srgb, var(--library-panel) 86%, transparent);
-  border: 1px solid color-mix(in srgb, var(--app-line-strong) 42%, transparent);
-  border-radius: 999px;
-  box-shadow:
-    0 2px 10px light-dark(color-mix(in srgb, #26372d 5%, transparent), color-mix(in srgb, #000000 18%, transparent)),
-    inset 0 1px 0 color-mix(in srgb, #ffffff 64%, transparent);
-  backdrop-filter: blur(14px);
+  background: var(--app-surface);
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
 }
 
+.catalog-tools #catalog-members svg,
 .catalog-search svg,
 #catalog-filter-toggle svg {
   width: 19px;
@@ -85,26 +160,28 @@ body:has(#catalog:not([hidden])) {
 }
 
 #catalog-filter-toggle {
-  min-height: 50px;
+  grid-area: filter;
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 7px;
   padding: 8px 17px;
   color: var(--app-accent);
-  background: color-mix(in srgb, var(--library-panel) 84%, transparent);
-  border: 1px solid color-mix(in srgb, var(--app-line-strong) 42%, transparent);
-  border-radius: 999px;
-  box-shadow:
-    0 2px 10px light-dark(color-mix(in srgb, #26372d 5%, transparent), color-mix(in srgb, #000000 18%, transparent)),
-    inset 0 1px 0 color-mix(in srgb, #ffffff 64%, transparent);
+  background: var(--app-surface);
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
-  backdrop-filter: blur(14px);
 }
 
-#catalog-filter-toggle[aria-expanded="true"] {
+#catalog-filter-toggle:is(:hover, [data-active="true"]) {
+  background: var(--app-selected);
+  border-color: var(--app-accent);
+}
+
+.catalog-tools #catalog-filter-toggle[aria-expanded="true"] {
   color: var(--app-on-accent);
   background: var(--app-accent);
   border-color: var(--app-accent);
@@ -124,10 +201,10 @@ body:has(#catalog:not([hidden])) {
 .catalog-filter-panel {
   position: absolute;
   z-index: 16;
-  top: calc(100% + 2px);
+  top: 50px;
   right: 0;
   width: min(540px, calc(100vw - 40px));
-  max-height: min(640px, calc(100dvh - 170px));
+  max-height: min(640px, calc(100dvh - 220px));
   overflow: auto;
   color: var(--app-ink);
   background: var(--app-panel);
@@ -254,6 +331,8 @@ body:has(#catalog:not([hidden])) {
 }
 
 .catalog-active-filter {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   min-height: 36px;
   padding: 4px 8px;
   color: var(--app-accent);
@@ -420,9 +499,27 @@ body:has(#catalog:not([hidden])) {
 }
 
 @media (max-width: 760px) {
+  #catalog-results {
+    font-size: 12px;
+  }
+
   .catalog-tools {
-    margin-bottom: var(--ui-section-gap);
-    padding-top: 0;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "heading heading"
+      "search filter"
+      "quick quick";
+    gap: 10px;
+  }
+
+  #catalog-quick-categories {
+    gap: 20px;
+    scrollbar-width: none;
+  }
+
+  #catalog-members {
+    grid-area: 1 / 1 / 2 / -1;
+    font-size: 13px;
   }
 
   .catalog-search,
@@ -461,6 +558,16 @@ body:has(#catalog:not([hidden])) {
   .catalog-filter-state {
     align-items: flex-start;
     flex-direction: column;
+  }
+}
+
+@media (max-height: 560px) {
+  .catalog-tools { position: relative; }
+  .catalog-filter-panel {
+    position: fixed;
+    top: auto;
+    bottom: 0;
+    max-height: 80dvh;
   }
 }
 

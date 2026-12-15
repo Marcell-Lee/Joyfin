@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import test from 'node:test';
+import { shelfSelection } from '../app/shelf.js';
 
 const source = await readFile(new URL('../app/reader.js', import.meta.url), 'utf8');
 const relocateCode = source.slice(source.indexOf('function relocate('), source.indexOf('function saveLocation('));
@@ -34,7 +35,7 @@ function harness() {
     readerSearch: { reset() {} },
     shelfCovers: { dispose() {}, mount() {} },
     shelfBookActions: undefined,
-    renderShelfBooks: () => [], openBook: () => {}, openBookSettings: () => {},
+    shelfSelection, updateShelfLead: () => {}, renderShelfBooks: () => [], openBook: () => {}, openBookSettings: () => {},
     shelfImportMenu: { open() {} },
     shelfViewLabels: { all: '全部藏书', reading: '正在阅读', unread: '尚未阅读', done: '已读完' },
     shelfBooks: [], shelfView: 'all', shelfQuery: '', shelfSort: 'default',

@@ -8,6 +8,6 @@ export const serverFiles = [
 export function readerFile(name) {
   return /^app\/[\w-]+\.(js|html|css)$/.test(name) ||
     /^app\/(?:sample\.epub|sample-notes\.json|manifest\.webmanifest)$/.test(name) ||
-    /^app\/(?:formats\/[\w-]+\.js|assets\/icons\/[\w-]+\.png)$/.test(name) ||
+    /^app\/(?:formats\/[\w-]+\.js|assets\/(?:shelf-whale|cover-ink)\.png|assets\/icons\/[\w-]+\.png)$/.test(name) ||
     /^app\/vendor\/(foliate|markdown-it|pdfjs)\/(?:[\w-]+\/)*(?:[\w.-]+\.(?:js|mjs|md|LICENSE|bcmap|pfb|ttf|icc)|LICENSE\w*)$/.test(name);
 }

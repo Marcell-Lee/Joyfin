@@ -9,11 +9,11 @@ import test from 'node:test';
 import { configureDesktop } from '../desktop/runtime.mjs';
 import { readerFile } from '../desktop/package-files.mjs';
 
-test('desktop opens the remote catalog on demand and keeps a verified local copy offline', async t => {
+for (const mode of ['source', 'desktop']) test(mode + ' opens the remote catalog on demand and keeps a verified local copy offline', async t => {
   assert.ok(readerFile('app/online-catalog.js'));
   const profile = await mkdtemp(join(tmpdir(), 'joyfin-catalog-desktop-'));
   configureDesktop(profile);
-  process.versions.electron = 'test';
+  if (mode === 'desktop') process.versions.electron = 'test';
   const epub = await readFile(new URL('../app/sample.epub', import.meta.url));
   const id = createHash('sha256').update(epub).digest('hex');
   const cover = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl9sAAAAASUVORK5CYII=', 'base64');
@@ -37,7 +37,7 @@ test('desktop opens the remote catalog on demand and keeps a verified local copy
       { headers: { 'Content-Type': 'application/epub+zip' } });
     throw new Error('Unexpected request');
   });
-  let { handleRequest } = await import('../server.mjs');
+  let { handleRequest } = await import('../server.mjs?' + mode);
   const server = createServer((req, res) => handleRequest(req, res, server.address().port));
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -71,7 +71,7 @@ test('desktop opens the remote catalog on demand and keeps a verified local copy
   }
   offline = true;
   const count = remote.length;
-  ({ handleRequest } = await import('../server.mjs?desktop-offline-restart'));
+  ({ handleRequest } = await import('../server.mjs?offline-restart=' + mode));
   const saved = (await shelf()).find(b => b.id === id);
   assert.equal(saved.author, '测试作者');
   assert.equal(saved.bookSource, 'catalog');

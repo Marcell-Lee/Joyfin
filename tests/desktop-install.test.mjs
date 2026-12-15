@@ -10,12 +10,13 @@ import { readerFile, serverFiles } from '../desktop/package-files.mjs';
 
 test('desktop packaging selects only application code, the sample and vendored reader assets', () => {
   for (const path of [
+    'app/assets/cover-ink.png', 'app/assets/shelf-whale.png',
     'app/sample.epub', 'app/sample-notes.json', 'app/index.html', 'app/reader.js', 'app/formats/pdf.js',
     'app/vendor/foliate/vendor/zip.js', 'app/vendor/pdfjs/cmaps/UniGB-UTF16-H.bcmap',
   ]) assert.ok(readerFile(path), path);
   for (const path of [
     '.env', 'data/easy2read.sqlite', 'app/private.epub', 'app/.env', 'app/secret.json', 'app/secret.pem',
-    'hosted/server.mjs', 'catalog/index.json', 'logs/activity.jsonl', 'app/vendor/test.js',
+    'app/assets/private.png', 'hosted/server.mjs', 'catalog/index.json', 'logs/activity.jsonl', 'app/vendor/test.js',
   ]) assert.ok(!readerFile(path) && !serverFiles.includes(path), path);
 });
 

@@ -70,9 +70,9 @@ function contrast(foreground, background) {
 
 test('the library and My dialogs share the app palette in both schemes', () => {
   const tokens = declarations(palette);
-  assert.deepEqual(pair(tokens, '--app-canvas'), ['#f3f5f4', '#202522']);
-  assert.deepEqual(pair(tokens, '--app-surface'), ['#ffffff', '#262c28']);
-  assert.deepEqual(pair(tokens, '--app-accent'), ['#29634d', '#a5d7b9']);
+  assert.deepEqual(pair(tokens, '--app-canvas'), ['#faf9f5', '#182422']);
+  assert.deepEqual(pair(tokens, '--app-surface'), ['#fffefa', '#1e2d2b']);
+  assert.deepEqual(pair(tokens, '--app-accent'), ['#20675d', '#99d7c8']);
   assert.equal(tokens.get('--app-panel'), 'var(--app-surface)');
   assert.equal(tokens.get('--app-control'), 'var(--app-canvas)');
 

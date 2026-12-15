@@ -18,6 +18,10 @@ test('mobile builds contain the offline sample and ignore all hosted model setti
   assert.equal(result.mobileInstall, true);
   const window = {};
   const file = name => readFile(join(outputDir, name), 'utf8');
+  for (const image of ['cover-ink.png', 'shelf-whale.png']) {
+    const path = 'assets/' + image;
+    assert.deepEqual(await readFile(join(outputDir, path)), await readFile(join('app', path)));
+  }
   const config = await file('public-config.js');
   assert.doesNotMatch(config, /fake-build-credential/);
   runInNewContext(config, { window });

@@ -50,6 +50,9 @@ html[data-eink] #reader {
 }
 [data-eink] dialog::backdrop { background: #0002; backdrop-filter: none; }
 [data-eink] :is(.book-cover, .catalog-cover-shell, .me-row-icon, img) { filter: grayscale(1); }
+[data-eink] #library-theme { display: none; }
+[data-eink] .reading-lead::before { filter: grayscale(1); }
+[data-eink] .library-search { border-color: #222; }
 [data-eink] .book-cover { outline: 1px solid #555; outline-offset: -1px; }
 [data-eink] .book-cover-default { background: white; color: black; }
 [data-eink] .product-nav,

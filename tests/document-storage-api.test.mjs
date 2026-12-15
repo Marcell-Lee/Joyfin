@@ -210,3 +210,19 @@ test('PDF module and worker are served as JavaScript', async () => {
     assert.match(response.headers['Content-Type'], /javascript/);
   }
 });
+
+test('manual import keeps the reviewed type and spoiler preference without inventing a background', async () => {
+  const data = Buffer.concat([await readFile(new URL('../app/sample.epub', import.meta.url)),Buffer.from('manual')]);
+  const headers = { 'x-import-mode':'manual', 'x-book-title':encodeURIComponent('自选文章'),
+    'x-book-type':'paper', 'x-spoiler-free':'false' };
+  const upload = overrides => request('/api/books', data, { type:'application/epub+zip', headers:{...headers,...overrides} });
+  assert.equal((await upload({'x-book-type':'invalid'})).status, 400);
+  assert.equal((await upload({'x-import-draft':'invalid'})).status, 400);
+  const result = await upload({});
+  assert.equal(result.status, 201);
+  const settings = (await request('/api/books/' + result.json().id + '/settings')).json();
+  assert.equal(settings.type, 'paper');
+  assert.equal(settings.spoilerFree, false);
+  assert.ok(!settings.background);
+  assert.equal((await upload({})).json().alreadyImported, true);
+});

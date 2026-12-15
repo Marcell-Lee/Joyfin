@@ -1,9 +1,13 @@
 const coverColors = ['#b9cbbf', '#cdb9b4', '#bfcdd1', '#d6c9ae', '#c9c3d2'];
 
-export function shelfColor(id) {
+function coverHash(id) {
   let hash = 2166136261;
   for (const char of String(id)) hash = Math.imul(hash ^ char.codePointAt(0), 16777619);
-  return coverColors[(hash >>> 0) % coverColors.length];
+  return hash >>> 0;
+}
+
+export function shelfColor(id) {
+  return coverColors[coverHash(id) % coverColors.length];
 }
 
 export function shelfProgressLabel(progress) {
@@ -11,6 +15,44 @@ export function shelfProgressLabel(progress) {
   if (!Number.isFinite(value) || value <= 0) return '尚未阅读';
   if (value >= 0.995) return '已读完';
   return `${Math.round(value * 100)}%`;
+}
+
+function readingState(book) {
+  if (Number(book.progress) >= .995) return 'done';
+  return book.location || Number(book.progress) > 0 ? 'reading' : 'unread';
+}
+
+export function shelfSelection(books, view = 'all', query = '') {
+  const term = query.trim().normalize('NFKC').toLowerCase();
+  const visible = books.filter(book => {
+    if (view !== 'all' && readingState(book) !== view) return false;
+    return !term || [book.title, book.author, book.englishOriginal?.title, book.catalogCover?.title]
+      .some(value => value?.normalize('NFKC').toLowerCase().includes(term));
+  });
+  // The local API returns most recently opened first. Guest books carry timestamps.
+  const latest = books.filter(book => readingState(book) === 'reading')
+    .reduce((last, book) => !last || (book.opened || 0) > (last.opened || 0) ? book : last, null);
+  const featured = latest ?? books.find(book => readingState(book) === 'unread') ?? books[0];
+  return { visible, featured };
+}
+
+export function updateShelfLead(book, openBook) {
+  const byId = id => document.getElementById(id);
+  byId('reading-lead').hidden = !book;
+  if (!book) {
+    byId('lead-read').onclick = null;
+    return;
+  }
+  const state = readingState(book);
+  const title = book.englishOriginal?.title || book.title || '未命名';
+  const detail = [visibleBookAuthor(book.author)];
+  if (book.progress > 0 && state === 'reading') detail.push('已读 ' + shelfProgressLabel(book.progress));
+  byId('lead-kicker').textContent = { reading:'最近在读', unread:'书架选读', done:'重温旧书' }[state];
+  byId('lead-title').textContent = title;
+  byId('lead-title').title = title;
+  byId('lead-detail').textContent = detail.filter(Boolean).join('　·　');
+  byId('lead-label').textContent = { reading:'继续阅读', unread:'开始阅读', done:'打开书籍' }[state];
+  byId('lead-read').onclick = () => openBook(book);
 }
 
 export function coverFitFor(width, height) {
@@ -40,6 +82,8 @@ export function renderBookCover(document, cover, { id, title, author, url }) {
   cover.style.setProperty('--cover-color', shelfColor(id));
   const fallback = document.createElement('span');
   fallback.className = 'book-cover-default';
+  const imageIndex = (coverHash(id) >>> 8) % 4;
+  cover.style.setProperty('--cover-ink-position', ['left top', 'right top', 'left bottom', 'right bottom'][imageIndex]);
   fallback.setAttribute('aria-hidden', 'true');
   const name = document.createElement('span');
   name.className = 'book-name';

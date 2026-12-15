@@ -34,6 +34,7 @@ function languageOf(book) {
 function searchableText(book) {
   return [
     book.title,
+    book.englishOriginal?.title,
     ...authorsOf(book),
     ...(Array.isArray(book.aliases) ? book.aliases : []),
   ].map(normalizeSearch).join('\n');
@@ -87,6 +88,9 @@ export function createCatalogController({
   const $ = id => root.querySelector('#' + id);
   const elements = {
     search: $('catalog-search'),
+    results: $('catalog-results'),
+    quickCategories: $('catalog-quick-categories'),
+    members: $('catalog-members'),
     categoryOptions: $('catalog-category-options'),
     languageOptions: $('catalog-language-options'),
     dynasty: $('catalog-dynasty'),
@@ -113,7 +117,7 @@ export function createCatalogController({
   const state = {
     books: [],
     memberBooks: new Map(),
-    memberIds: new Set(),
+    membersOnly: false,
     query: '',
     category: '',
     language: '',
@@ -203,9 +207,29 @@ export function createCatalogController({
     }
   }
 
+  function syncCategorySelection() {
+    updateChoiceSelection(elements.categoryOptions, state.category);
+    const strip = elements.quickCategories;
+    updateChoiceSelection(strip, state.category);
+    // Show the choice made inside the advanced panel without moving the page.
+    const selected = [...strip.children].find(button => button.dataset.value === state.category);
+    if (!selected || !strip.clientWidth) return;
+    if (selected.offsetLeft < strip.scrollLeft) strip.scrollLeft = selected.offsetLeft;
+    const end = selected.offsetLeft + selected.offsetWidth;
+    if (end > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = end - strip.clientWidth;
+  }
+
   function syncFilters() {
     const categories = orderedValues(state.books.map(categoryOf), categoryOrder);
     if (!categories.includes(state.category)) state.category = '';
+    elements.quickCategories.replaceChildren(...['', ...categories].map(value => {
+      const button = documentFor.createElement('button');
+      button.type = 'button';
+      button.textContent = value || '全部';
+      button.dataset.value = value;
+      button.onclick = () => setCategory(value);
+      return button;
+    }));
     renderChoices(
       elements.categoryOptions,
       '全部',
@@ -214,6 +238,7 @@ export function createCatalogController({
       setCategory,
       value => state.books.filter(book => categoryOf(book) === value).length,
     );
+    syncCategorySelection();
     if (!languageOptions.some(option => option.value === state.language)) state.language = '';
     renderLanguageChoices();
     fillSelect(elements.dynasty, '全部时代', orderedValues(state.books.map(dynastyOf), dynastyOrder));
@@ -266,6 +291,7 @@ export function createCatalogController({
   function filteredBooks() {
     const query = normalizeSearch(state.query);
     const books = state.books.filter(book => {
+      if (state.membersOnly && !memberFor(book)) return false;
       if (query && !searchableText(book).includes(query)) return false;
       if (state.category && categoryOf(book) !== state.category) return false;
       if (state.language && languageOf(book) !== state.language) return false;
@@ -575,7 +601,6 @@ export function createCatalogController({
       const result = await request(`/api/catalog/${book.id}/add`, { method: 'POST' });
       if (!result?.book) throw new Error('加入书架失败，请重试。');
       state.memberBooks.set(book.id, result.book);
-      state.memberIds.add(book.id);
       setStatus(`《${book.title}》已加入书架。`);
       if (state.online) onAdded(result.book);
       return result.book;
@@ -597,7 +622,8 @@ export function createCatalogController({
   }
 
   function updateBook(book) {
-    if (!state.online) return render();
+    // Joining the shelf may make an item visible while a download is in flight.
+    if (!state.online || state.membersOnly) return render();
     const row = [...elements.grid.children].find(item => item.dataset.bookId === book.id);
     if (row) row.replaceWith(renderBook(book));
   }
@@ -673,6 +699,7 @@ export function createCatalogController({
   function renderActiveFilters() {
     const filters = [
       state.query && { type: 'query', label: `搜索：${state.query}` },
+      state.membersOnly && { type: 'members', label: '只看已入架' },
       state.category && { type: 'category', label: state.category },
       state.language && {
         type: 'language',
@@ -691,10 +718,15 @@ export function createCatalogController({
       return button;
     }));
     elements.clear.disabled = filters.length === 0;
+    elements.filterToggle.dataset.active = String(Boolean(state.language || state.dynasty || state.sort !== 'popular'));
+    elements.members.setAttribute('aria-pressed', String(state.membersOnly));
   }
 
   function render() {
     const books = filteredBooks();
+    const count = books.length === state.books.length
+      ? `${books.length} 本` : `${books.length} / ${state.books.length} 本`;
+    elements.results.textContent = state.phase === 'ready' ? count : '';
     if (state.openActionsId && !books.some(book => book.id === state.openActionsId)) {
       state.openActionsId = null;
     }
@@ -707,7 +739,6 @@ export function createCatalogController({
 
   function applyBooks(records) {
     state.memberBooks = new Map(records.map(book => [book.id, book]));
-    state.memberIds = new Set(state.memberBooks.keys());
   }
 
   async function load({ force = false } = {}) {
@@ -739,6 +770,7 @@ export function createCatalogController({
     } catch (error) {
       if (token !== state.loadToken) return;
       state.phase = 'error';
+      elements.results.textContent = '';
       elements.grid.removeAttribute('aria-busy');
       elements.retry.hidden = false;
       elements.grid.replaceChildren();
@@ -760,22 +792,29 @@ export function createCatalogController({
     if (state.composing) return;
     state.query = elements.search.value;
     state.dynasty = elements.dynasty.value;
+    showFirstResults();
+  }
+
+  function showFirstResults() {
+    closeActions();
+    scrollSurface.scrollTop = 0;
     render();
   }
 
   function setCategory(value) {
     state.category = value;
-    updateChoiceSelection(elements.categoryOptions, value);
-    render();
+    syncCategorySelection();
+    showFirstResults();
   }
 
   function setLanguage(value) {
     state.language = value;
     updateChoiceSelection(elements.languageOptions, value);
-    render();
+    showFirstResults();
   }
 
   function removeFilter(type) {
+    if (type === 'members') state.membersOnly = false;
     if (type === 'query') elements.search.value = '';
     if (type === 'category') setCategory('');
     else if (type === 'language') setLanguage('');
@@ -784,26 +823,28 @@ export function createCatalogController({
       updateFromControls();
     } else {
       state.query = elements.search.value;
-      render();
+      showFirstResults();
     }
   }
 
   function resetFilters() {
     state.query = '';
+    state.membersOnly = false;
     state.category = '';
     state.language = '';
     state.dynasty = '';
     elements.search.value = '';
     elements.dynasty.value = '';
-    updateChoiceSelection(elements.categoryOptions, '');
+    syncCategorySelection();
     updateChoiceSelection(elements.languageOptions, '');
-    render();
+    showFirstResults();
   }
 
   function snapshotState() {
     const scrollTop = Number.isFinite(scrollSurface?.scrollTop) ? scrollSurface.scrollTop : 0;
     return {
       query: state.query,
+      membersOnly: state.membersOnly,
       category: state.category,
       language: state.language,
       dynasty: state.dynasty,
@@ -818,6 +859,7 @@ export function createCatalogController({
     if (state.phase !== 'ready') return;
     if (saved && typeof saved === 'object') {
       state.query = String(saved.query || '');
+      state.membersOnly = saved.membersOnly === true;
       state.category = String(saved.category || '');
       state.language = String(saved.language || '');
       state.dynasty = String(saved.dynasty || '');
@@ -831,7 +873,7 @@ export function createCatalogController({
         state.category = '';
       }
       if (!languageOptions.some(option => option.value === state.language)) state.language = '';
-      updateChoiceSelection(elements.categoryOptions, state.category);
+      syncCategorySelection();
       updateChoiceSelection(elements.languageOptions, state.language);
       render();
       if (Number.isFinite(saved.scrollTop)) {
@@ -852,6 +894,10 @@ export function createCatalogController({
     updateFromControls();
   });
   elements.search.addEventListener('input', updateFromControls);
+  elements.members.addEventListener('click', () => {
+    state.membersOnly = !state.membersOnly;
+    showFirstResults();
+  });
   elements.dynasty.addEventListener('change', updateFromControls);
   elements.clear.addEventListener('click', resetFilters);
   elements.filterToggle.addEventListener('click', () => {
@@ -887,7 +933,7 @@ export function createCatalogController({
     try {
       documentFor.defaultView?.localStorage?.setItem('catalog-sort-v2', state.sort);
     } catch {}
-    render();
+    showFirstResults();
   });
   elements.retry.addEventListener('click', () => void load({ force: true }));
   documentFor.addEventListener?.('pointerdown', event => {

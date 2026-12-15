@@ -4,20 +4,20 @@ body:has(#catalog:not([hidden])) {
   color-scheme: dark;
 
   --app-system-font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-  --app-canvas: light-dark(#f3f5f4, #202522);
-  --app-surface: light-dark(#ffffff, #262c28);
+  --app-canvas: light-dark(#faf9f5, #182422);
+  --app-surface: light-dark(#fffefa, #1e2d2b);
   --app-panel: var(--app-surface);
   --app-control: var(--app-canvas);
 
-  --app-ink: light-dark(#18241e, #edf4ee);
+  --app-ink: light-dark(#18241e, #edf3ea);
   --app-muted: light-dark(#55645b, #aebfb3);
-  --app-line: light-dark(#dce2de, #424b44);
+  --app-line: light-dark(#e0e2d9, #354844);
   --app-line-strong: light-dark(#7c8980, #8c9a90);
 
-  --app-accent: light-dark(#29634d, #a5d7b9);
-  --app-on-accent: light-dark(#ffffff, #18241e);
-  --app-accent-strong: light-dark(#22543f, #b9e4c9);
-  --app-selected: light-dark(#e4eee7, #32463a);
+  --app-accent: light-dark(#20675d, #99d7c8);
+  --app-on-accent: light-dark(#fffefa, #18241e);
+  --app-accent-strong: light-dark(#184f48, #b9e4c9);
+  --app-selected: light-dark(#e3eee9, #28433e);
   --app-hover: color-mix(in srgb, var(--app-selected) 64%, var(--app-surface));
   --app-danger: light-dark(#9b3f33, #f0a493);
   --app-scrim: light-dark(#17281f38, #00000073);
